@@ -1,0 +1,17 @@
+# Runtime + build dependencies, pinned (Python 3.14.7, as of 2026-09-26).
+# Install: py -m pip install -r requirements.txt
+customtkinter==6.0.0
+darkdetect==0.8.0
+packaging==26.3
+pystray==0.19.5
+six==1.17.0
+pillow==12.3.0
+psutil==7.2.2
+# NVML binding for GPU readouts (Phase 5, 2026-10-18); module name pynvml
+nvidia-ml-py==13.615.71
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.7
+altgraph==0.17.5
+pefile==2024.8.26
+pywin32-ctypes==0.2.3
+setuptools==84.0.0

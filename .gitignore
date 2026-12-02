@@ -1,0 +1,8 @@
+build/
+dist/
+__pycache__/
+.pytest_cache/
+*.spec
+!gamemode.spec
+# written by build.ps1 (tools/third_party_notices.py)
+THIRD_PARTY_NOTICES.md

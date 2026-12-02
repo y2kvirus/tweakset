@@ -1,0 +1,273 @@
+{
+ "startup": [
+  "Machine pack: <pack:18>"
+ ],
+ "profiles": {
+  "base": {
+   "log": [
+    "=== Activating Tweakset ===  (DRY RUN)",
+    "Profile: Default",
+    "Stopping local AI servers...",
+    "  <pack:29> isn't running",
+    "  <pack:23> isn't running",
+    "Closing background apps...",
+    "Pausing non-essential services...",
+    "  [dry run] would pause Windows Update for 6 h",
+    "  [dry run] would flush DNS cache",
+    "  [dry run] would run the background checks",
+    "  [dry run] would switch power plan to Ultimate Performance",
+    "  [dry run] would trim background apps' RAM",
+    "  [dry run] would log the GPU state",
+    "=== Tweakset ACTIVE ===",
+    "=== Restoring Normal Mode ===  (DRY RUN)",
+    "Nothing to revert.",
+    "=== Normal Mode restored ==="
+   ],
+   "changes": [
+    [
+     "Pause Windows Update",
+     "Windows Update",
+     "not paused",
+     "paused until <time>"
+    ],
+    [
+     "Flush DNS cache",
+     "DNS resolver cache",
+     "cached lookups",
+     "flushed"
+    ],
+    [
+     "Background checks",
+     "Background checks",
+     "not checked",
+     "logged"
+    ],
+    [
+     "Power plan",
+     "Power plan",
+     "unknown",
+     "Ultimate Performance"
+    ],
+    [
+     "Trim background apps' RAM",
+     "Background apps' working sets",
+     "<n> GB RAM available",
+     "trimmed (pages return on demand)"
+    ],
+    [
+     "VRAM check",
+     "GPU state",
+     "GPU state unknown",
+     "logged"
+    ]
+   ]
+  },
+  "creative-render": {
+   "log": [
+    "=== Activating Tweakset ===  (DRY RUN)",
+    "Profile: Creative / Render",
+    "Closing background apps...",
+    "Pausing non-essential services...",
+    "  [dry run] would pause Windows Update for 6 h",
+    "  [dry run] would switch power plan to Ultimate Performance",
+    "  [dry run] would trim background apps' RAM",
+    "=== Tweakset ACTIVE ===",
+    "=== Restoring Normal Mode ===  (DRY RUN)",
+    "Nothing to revert.",
+    "=== Normal Mode restored ==="
+   ],
+   "changes": [
+    [
+     "Pause Windows Update",
+     "Windows Update",
+     "not paused",
+     "paused until <time>"
+    ],
+    [
+     "Power plan",
+     "Power plan",
+     "unknown",
+     "Ultimate Performance"
+    ],
+    [
+     "Trim background apps' RAM",
+     "Background apps' working sets",
+     "<n> GB RAM available",
+     "trimmed (pages return on demand)"
+    ]
+   ]
+  },
+  "gaming": {
+   "log": [
+    "=== Activating Tweakset ===  (DRY RUN)",
+    "Profile: Gaming",
+    "Stopping local AI servers...",
+    "  <pack:29> isn't running",
+    "  <pack:23> isn't running",
+    "Closing background apps...",
+    "Pausing non-essential services...",
+    "  [dry run] would pause Windows Update for 6 h",
+    "  [dry run] would flush DNS cache",
+    "  [dry run] would run the background checks",
+    "  [dry run] would switch power plan to Ultimate Performance",
+    "  [dry run] would trim background apps' RAM",
+    "  [dry run] would turn transparency effects off",
+    "  Window animations already off",
+    "  Wallpaper isn't a slideshow; nothing to pause",
+    "  [dry run] would turn off Game Bar tips when a game starts",
+    "  [dry run] would turn off Open Game Bar with the controller's Xbox button",
+    "  [dry run] would turn off Background capture",
+    "  Enhance Pointer Precision already off",
+    "  [dry run] would log the GPU state",
+    "=== Tweakset ACTIVE ===",
+    "=== Restoring Normal Mode ===  (DRY RUN)",
+    "Nothing to revert.",
+    "=== Normal Mode restored ==="
+   ],
+   "changes": [
+    [
+     "Pause Windows Update",
+     "Windows Update",
+     "not paused",
+     "paused until <time>"
+    ],
+    [
+     "Flush DNS cache",
+     "DNS resolver cache",
+     "cached lookups",
+     "flushed"
+    ],
+    [
+     "Background checks",
+     "Background checks",
+     "not checked",
+     "logged"
+    ],
+    [
+     "Power plan",
+     "Power plan",
+     "unknown",
+     "Ultimate Performance"
+    ],
+    [
+     "Trim background apps' RAM",
+     "Background apps' working sets",
+     "<n> GB RAM available",
+     "trimmed (pages return on demand)"
+    ],
+    [
+     "Visual effects off",
+     "Transparency effects",
+     "on",
+     "off"
+    ],
+    [
+     "Xbox Game Bar popups and capture off",
+     "Game Bar tips when a game starts",
+     "on",
+     "off"
+    ],
+    [
+     "Xbox Game Bar popups and capture off",
+     "Open Game Bar with the controller's Xbox button",
+     "on",
+     "off"
+    ],
+    [
+     "Xbox Game Bar popups and capture off",
+     "Background capture",
+     "on",
+     "off"
+    ],
+    [
+     "Xbox Game Bar popups and capture off",
+     "Background capture",
+     "on",
+     "off"
+    ],
+    [
+     "Xbox Game Bar popups and capture off",
+     "Background capture",
+     "on",
+     "off"
+    ],
+    [
+     "VRAM check",
+     "GPU state",
+     "GPU state unknown",
+     "logged"
+    ]
+   ]
+  },
+  "local-llm": {
+   "log": [
+    "=== Activating Tweakset ===  (DRY RUN)",
+    "Profile: Local LLM",
+    "Closing background apps...",
+    "Pausing non-essential services...",
+    "  [dry run] would pause Windows Update for 6 h",
+    "  [dry run] would switch power plan to Ultimate Performance",
+    "  [dry run] would trim background apps' RAM",
+    "=== Tweakset ACTIVE ===",
+    "=== Restoring Normal Mode ===  (DRY RUN)",
+    "Nothing to revert.",
+    "=== Normal Mode restored ==="
+   ],
+   "changes": [
+    [
+     "Pause Windows Update",
+     "Windows Update",
+     "not paused",
+     "paused until <time>"
+    ],
+    [
+     "Power plan",
+     "Power plan",
+     "unknown",
+     "Ultimate Performance"
+    ],
+    [
+     "Trim background apps' RAM",
+     "Background apps' working sets",
+     "<n> GB RAM available",
+     "trimmed (pages return on demand)"
+    ]
+   ]
+  },
+  "photo-editing": {
+   "log": [
+    "=== Activating Tweakset ===  (DRY RUN)",
+    "Profile: Photo editing",
+    "Closing background apps...",
+    "Pausing non-essential services...",
+    "  [dry run] would pause Windows Update for 6 h",
+    "  [dry run] would switch power plan to Ultimate Performance",
+    "  [dry run] would trim background apps' RAM",
+    "=== Tweakset ACTIVE ===",
+    "=== Restoring Normal Mode ===  (DRY RUN)",
+    "Nothing to revert.",
+    "=== Normal Mode restored ==="
+   ],
+   "changes": [
+    [
+     "Pause Windows Update",
+     "Windows Update",
+     "not paused",
+     "paused until <time>"
+    ],
+    [
+     "Power plan",
+     "Power plan",
+     "unknown",
+     "Ultimate Performance"
+    ],
+    [
+     "Trim background apps' RAM",
+     "Background apps' working sets",
+     "<n> GB RAM available",
+     "trimmed (pages return on demand)"
+    ]
+   ]
+  }
+ }
+}

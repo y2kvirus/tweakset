@@ -1,0 +1,289 @@
+"""Triggers (Phase 3): process watcher, fullscreen trigger, dead-man restore.
+
+The app calls Watcher.tick() every few seconds on the UI thread with a
+Toolhelp32 snapshot (name + PID only; no handle to any process, CLAUDE.md
+rule 1) and, if the fullscreen trigger is on, the app owning a foreground
+window that covers its whole monitor (window and monitor rectangles only).
+tick() returns events; the app decides what to do with them:
+
+  ("offer", Offer)        a profile's match_executables started while Tweakset
+                          is off (or a fullscreen app held the screen long
+                          enough): ask, or activate if the profile opts in
+  ("withdrawn", Offer)    the offered app exited, or Tweakset was turned on
+                          another way, before anyone answered
+  ("ended", Session)      the session's matched app ran and has now been gone
+                          for exit_grace_s: restore
+  ("deadman", Session)    Tweakset has been on deadman_hours with no matched
+                          app running: restore
+
+An app is offered once per run: declining, or Tweakset being on while it
+started, suppresses offers until it exits.
+
+The local AI servers (never_trigger()) never trigger and never count as a
+session's app, even though Local LLM lists them to protect them: they run all
+day from their logon tasks and restore restarts llama-server, so they'd offer
+Local LLM at every start and keep its session (and the dead-man timer) alive
+forever. Long inference runs are what the fullscreen trigger is for.
+"""
+import ctypes
+import os
+import time
+from ctypes import wintypes
+from dataclasses import dataclass
+from typing import Optional
+
+from gamemode.core import proc
+
+
+def never_trigger() -> frozenset:
+    """The local AI servers: stop_ai_servers' list plus the Local LLM
+    starter's apps, which an install without a machine pack doesn't list."""
+    from gamemode.core.starter_profiles import LOCAL_AI_APPS
+    from gamemode.modules import stop_ai_servers
+    return stop_ai_servers.process_names() | {_norm(n) for n in LOCAL_AI_APPS}
+
+
+@dataclass
+class Offer:
+    profile: str           # slug
+    profile_name: str
+    exe: str               # as Windows reports it, e.g. "mygame.exe"
+    source: str            # "process" or "fullscreen"
+    anticheat: bool
+    auto: bool
+    key: tuple = ()
+
+
+@dataclass
+class Session:
+    """One Tweakset session as the watcher sees it."""
+    profile: str
+    names: dict            # normalized name -> display name; their exit ends it
+    started: float
+    last_seen: float       # last tick one of `names` was running (or start)
+    seen: bool = False     # one of `names` ran during the session
+    missing_since: Optional[float] = None
+    deadman_fired: bool = False
+
+    def label(self) -> str:
+        return ", ".join(sorted(self.names.values(), key=str.lower)) or "no matched app"
+
+
+def _norm(name) -> str:
+    return proc.normalize_proc_name(os.path.basename(str(name)).strip())
+
+
+class Watcher:
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.session: Optional[Session] = None
+        self.pending: Optional[Offer] = None
+        self._offered = {}       # key -> Offer or None (suppressed); cleared when the app exits
+        self._fs = None          # (pid, since) of the current fullscreen candidate
+        self._expect = {}        # extra session names for the next session (fullscreen trigger)
+
+    # -- answers from the app ---------------------------------------------------
+    def accept(self) -> Optional[Offer]:
+        offer, self.pending = self.pending, None
+        if offer:
+            self.expect(offer.exe)
+        return offer
+
+    def decline(self) -> Optional[Offer]:
+        offer, self.pending = self.pending, None
+        return offer  # stays in _offered: no new offer until it exits
+
+    def end_session(self):
+        """Tweakset turned off: the next activation starts a new session."""
+        self.session = None
+
+    def expect(self, exe: str):
+        """The next session is for `exe` (an accepted offer): its exit ends the
+        session, and it counts as seen from the start, so a game that exits
+        before the first tick after activation still triggers a restore.
+        Dropped if `exe` exits before activation begins."""
+        if _norm(exe) not in never_trigger():
+            self._expect[_norm(exe)] = os.path.basename(exe)
+
+    # -- the tick -----------------------------------------------------------------------
+    def tick(self, processes, profiles, settings, active, active_profile, foreground=None) -> list:
+        """processes: [(pid, name)]. profiles: [(slug, profile dict)] in priority
+        order. settings: the app settings (watcher / fullscreen_trigger keys).
+        foreground: (pid, name) of a fullscreen foreground app, or None."""
+        now = self.clock()
+        w = settings.get("watcher", {})
+        fs = settings.get("fullscreen_trigger", {})
+        events = []
+        running = {}
+        for _, name in processes:
+            running.setdefault(_norm(name), name)
+        by_slug = dict(profiles)
+        match_map = {}
+        for slug, p in profiles:
+            for exe in p.get("match_executables", []):
+                if _norm(exe) not in never_trigger():
+                    match_map.setdefault(_norm(exe), slug)
+
+        # Forget offers whose app exited; withdraw one still waiting for an answer.
+        for key in list(self._offered):
+            if key[1] not in running:
+                offer = self._offered.pop(key)
+                if offer is not None and offer is self.pending:
+                    self.pending = None
+                    events.append(("withdrawn", offer))
+
+        if active:
+            if self.pending is not None:
+                events.append(("withdrawn", self.pending))
+                self.pending = None
+            # Apps already running while Tweakset is on aren't offered later
+            # (e.g. after a manual restore mid-game) until they exit and restart.
+            for norm in running.keys() & match_map.keys():
+                self._offered.setdefault(("process", norm), None)
+            if self.session is None:
+                self.session = self._new_session(active_profile, by_slug, now)
+            events += self._track_session(running, w, now)
+        else:
+            self.session = None
+            self._expect = {k: v for k, v in self._expect.items() if k in running}
+            if w.get("enabled", True) and self.pending is None:
+                offer = self._process_offer(running, match_map, by_slug)
+                if offer:
+                    events.append(("offer", offer))
+            if fs.get("enabled") and self.pending is None:
+                offer = self._fullscreen_offer(foreground, match_map, by_slug, fs, now)
+                if offer:
+                    events.append(("offer", offer))
+            elif not fs.get("enabled"):
+                self._fs = None
+        return events
+
+    def _new_session(self, slug, by_slug, now) -> Session:
+        profile = by_slug.get(slug, {})
+        names = {_norm(e): os.path.basename(e) for e in profile.get("match_executables", [])
+                 if _norm(e) not in never_trigger()}
+        names.update(self._expect)
+        seen, self._expect = bool(self._expect), {}
+        return Session(profile=slug, names=names, started=now, last_seen=now, seen=seen)
+
+    def _track_session(self, running, w, now) -> list:
+        s = self.session
+        present = s.names.keys() & running.keys()
+        if present:
+            s.seen, s.last_seen, s.missing_since = True, now, None
+            return []
+        events = []
+        if s.seen and w.get("enabled", True) and w.get("restore_on_exit", True):
+            if s.missing_since is None:
+                s.missing_since = now
+            if now - s.missing_since >= w.get("exit_grace_s", 10):
+                s.seen, s.missing_since = False, None
+                events.append(("ended", s))
+        hours = w.get("deadman_hours", 6)
+        if hours and not s.deadman_fired and now - s.last_seen >= hours * 3600:
+            s.deadman_fired = True
+            events.append(("deadman", s))
+        return events
+
+    def _make_offer(self, slug, by_slug, exe, source, key) -> Offer:
+        p = by_slug.get(slug, {})
+        offer = Offer(profile=slug, profile_name=p.get("name", slug), exe=exe, source=source,
+                      anticheat=bool(p.get("anticheat")), auto=bool(p.get("auto_activate")), key=key)
+        self._offered[key] = offer
+        if not offer.auto:
+            self.pending = offer
+        return offer
+
+    def _process_offer(self, running, match_map, by_slug):
+        for norm in sorted(running.keys() & match_map.keys()):
+            key = ("process", norm)
+            if key in self._offered:
+                continue
+            return self._make_offer(match_map[norm], by_slug, running[norm], "process", key)
+        return None
+
+    def _fullscreen_offer(self, foreground, match_map, by_slug, fs, now):
+        if not foreground:
+            self._fs = None
+            return None
+        pid, name = foreground
+        norm = _norm(name)
+        ignore = {_norm(n) for n in fs.get("ignore", [])}
+        key = ("fullscreen", norm)
+        if norm in match_map or norm in ignore or key in self._offered or ("process", norm) in self._offered:
+            self._fs = None
+            return None
+        if self._fs is None or self._fs[0] != pid:
+            self._fs = (pid, now)
+            return None
+        if now - self._fs[1] < fs.get("min_seconds", 20):
+            return None
+        self._fs = None
+        slug = fs.get("profile") if fs.get("profile") in by_slug else "base"
+        return self._make_offer(slug, by_slug, name, "fullscreen", key)
+
+
+# -- fullscreen detection (window + monitor rectangles only) -------------------------
+
+class _RECT(ctypes.Structure):
+    _fields_ = [("left", wintypes.LONG), ("top", wintypes.LONG),
+                ("right", wintypes.LONG), ("bottom", wintypes.LONG)]
+
+
+class _MONITORINFO(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", _RECT), ("rcWork", _RECT),
+                ("dwFlags", wintypes.DWORD)]
+
+
+_u32 = ctypes.WinDLL("user32", use_last_error=True)
+_u32.GetForegroundWindow.restype = wintypes.HWND
+_u32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(_RECT)]
+_u32.MonitorFromWindow.restype = wintypes.HANDLE
+_u32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+_u32.GetMonitorInfoW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_MONITORINFO)]
+_u32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+_u32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+_u32.IsWindowVisible.argtypes = [wintypes.HWND]
+MONITOR_DEFAULTTONULL = 0
+# Desktop and shell windows also cover the monitor.
+SHELL_CLASSES = {"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"}
+
+
+def covers_monitor(window, monitor) -> bool:
+    """window/monitor: (left, top, right, bottom). True if the window covers
+    the whole monitor (borderless or exclusive fullscreen)."""
+    return (window[0] <= monitor[0] and window[1] <= monitor[1]
+            and window[2] >= monitor[2] and window[3] >= monitor[3])
+
+
+def foreground_fullscreen(processes):
+    """(pid, name) of the app whose foreground window covers its monitor, or
+    None. Reads window and monitor rectangles and the window's owning PID
+    (GetWindowThreadProcessId takes no process handle); the name comes from
+    the Toolhelp32 snapshot passed in."""
+    hwnd = _u32.GetForegroundWindow()
+    if not hwnd or not _u32.IsWindowVisible(hwnd):
+        return None
+    cls = ctypes.create_unicode_buffer(64)
+    _u32.GetClassNameW(hwnd, cls, 64)
+    if cls.value in SHELL_CLASSES:
+        return None
+    rect = _RECT()
+    if not _u32.GetWindowRect(hwnd, ctypes.byref(rect)):
+        return None
+    mon = _u32.MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL)
+    if not mon:
+        return None
+    info = _MONITORINFO()
+    info.cbSize = ctypes.sizeof(_MONITORINFO)
+    if not _u32.GetMonitorInfoW(mon, ctypes.byref(info)):
+        return None
+    m = info.rcMonitor
+    if not covers_monitor((rect.left, rect.top, rect.right, rect.bottom), (m.left, m.top, m.right, m.bottom)):
+        return None
+    pid = wintypes.DWORD()
+    _u32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    if not pid.value or pid.value == os.getpid():
+        return None
+    name = next((n for p, n in processes if p == pid.value), None)
+    return (pid.value, name) if name else None

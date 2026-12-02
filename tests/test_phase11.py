@@ -177,7 +177,7 @@ def test_every_screen_fits_every_size_without_clipping(tkroot):
     screens = filled(app)
     for label, cols, rows in grids(tkroot):
         assert cols >= term.MIN_COLS and rows >= term.MIN_ROWS, (label, cols, rows)
-        header = term.header_lines(cols, rows, "main", lambda n: None)
+        header = term.header_lines(cols, "main", lambda n: None)
         check_lines(header, cols, (label, "header"))
         h, body, dock, status = term.layout(rows, len(header))
         assert h + body + dock + status <= rows and body >= 8 and dock - 2 >= term.LOG_MIN, (label, rows)
@@ -192,9 +192,14 @@ def test_every_screen_fits_every_size_without_clipping(tkroot):
                                       "DISCOVER │ PgDn │ Ctrl+Alt+G")], cols, (label, "status"))
 
 
-def test_logo_falls_back_to_a_title_when_small():
-    assert len(term.header_lines(60, 30, "main", lambda n: None)) < len(term.LOGO)
-    assert len(term.header_lines(120, 60, "main", lambda n: None)) > len(term.LOGO)
+def test_no_app_name_in_the_header_or_status_bar():
+    # 2026-12-02: no name lettering in the window; the title bar has it.
+    for cols in (60, 120):
+        header = term.text_of([s for line in term.header_lines(cols, "main", lambda n: None) for s in line])
+        status = term.text_of(term.status_line(cols, [("NORMAL", term.CREAM, True, None)], "MAIN"))
+        for text in (header, status):
+            assert "tweakset" not in text.lower() and "game mode" not in text.lower()
+        assert status.lstrip().startswith("NORMAL")
 
 
 def test_two_columns_stack_when_narrow():
@@ -208,7 +213,7 @@ def test_two_columns_stack_when_narrow():
 # -- glyphs (F11) ---------------------------------------------------------------------------
 def test_every_glyph_is_one_consolas_cell(tkroot):
     import tkinter.font as tkfont
-    emitted = set(term.GLYPHS) | {c for line in term.LOGO for c in line}
+    emitted = set(term.GLYPHS)
     for px in (13, 16, 20, 26):
         f = tkfont.Font(tkroot, family="Consolas", size=-px)
         assert f.actual("family") == "Consolas"
@@ -224,7 +229,7 @@ def test_screens_emit_only_known_glyphs():
     for screen in filled(app).values():
         for line in screen.build(100).lines:
             seen |= {c for c in term.text_of(line) if ord(c) > 126}
-    seen |= {c for line in term.header_lines(120, 60, "main", lambda n: None) for c in term.text_of(line)
+    seen |= {c for line in term.header_lines(120, "main", lambda n: None) for c in term.text_of(line)
              if ord(c) > 126}
     assert seen <= set(term.GLYPHS), seen - set(term.GLYPHS)
 
@@ -578,7 +583,7 @@ def test_docked_log_is_a_fixed_panel_even_when_empty():
 def test_screens_are_numbered():
     assert [k for k, _l, _n in term.NAV] == list("1234567890")
     assert dict((k, n) for k, _l, n in term.NAV)["0"] == "options"
-    nav = term.text_of([s for line in term.header_lines(120, 60, "main", lambda n: None) for s in line])
+    nav = term.text_of([s for line in term.header_lines(120, "main", lambda n: None) for s in line])
     assert "[1]Main" in nav and "[0]Options" in nav and "[Esc]" not in nav
 
 

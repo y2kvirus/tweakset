@@ -427,7 +427,7 @@ def test_checklist_buttons_fit_at_opening_size():
         apps = [(f"k{i}", f"App {i}") for i in range(30)] + [("claude", "Claude Desktop")]
         screen.start(apps, lambda keep: None, lambda: None)
         for label, cols, rows in grids(root):
-            header = term.header_lines(cols, rows, "checklist", lambda n: None)
+            header = term.header_lines(cols, "checklist", lambda n: None)
             _h, body_rows, _d, _s = term.layout(rows, len(header))
             lines = screen.build(cols - term.ENTER_W).lines
             found = {s.t for i, line in enumerate(lines[:body_rows]) for s in line if s.act is not None}

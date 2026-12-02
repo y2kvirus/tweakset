@@ -170,7 +170,7 @@ class OptionsScreen(Screen):
                            cols, gap=3)
 
         lines += [term.blank(), term.head("ABOUT")]
-        lines.extend(note(f"Tweakset {__version__}", cols, TEXT))
+        lines.extend(note(f"Version {__version__}", cols, TEXT))
         lines += [term.blank(), term.head("UNINSTALL")]
         lines.extend(note("Close Tweakset, then run TweaksetRestore.exe --uninstall from its folder. It "
                           "reverts every change.", cols, TEXT))

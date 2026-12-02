@@ -161,7 +161,7 @@ class Shell:
         """Every pane: header, message line, body, docked log, status bar.
         Also what a message appearing or going runs, since the message line
         takes its rows from the body."""
-        header = term.header_lines(self.cols, self.rows, self.screen, self.go)
+        header = term.header_lines(self.cols, self.screen, self.go)
         msg = self._message_lines()
         h, body, dock, status = term.layout(self.rows, len(header) + len(msg))
         self.header.configure(height=len(header))
@@ -198,7 +198,7 @@ class Shell:
         new = self.current()
         new.on_show()
         self.poller.set_task(new.poll_task if new.poll_s else None, new.poll_s)
-        self.header.render(term.header_lines(self.cols, self.rows, self.screen, self.go), keep_scroll=False)
+        self.header.render(term.header_lines(self.cols, self.screen, self.go), keep_scroll=False)
         self.redraw(top=True)
 
     def redraw(self, top=False):

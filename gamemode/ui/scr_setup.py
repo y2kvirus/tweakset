@@ -168,7 +168,7 @@ class SetupScreen(Screen):
         nxt = term.key("", "Next", term.Act(lambda: self._goto(self.step + 1)), hot=True)
         back = term.key("", "Back", term.Act(lambda: self._goto(self.step - 1)))
         if self.step == 1:
-            lines += [term.blank(), term.head("WHAT TWEAKSET DOES")]
+            lines += [term.blank(), term.head("WHAT IT DOES")]
             lines += [[seg("    " + c, TEXT)] for c in term.words(DOES, cols - 4)]
             lines += [term.blank(), term.head("WHAT IT NEVER DOES")]
             lines += [[seg("    " + c, CREAM)] for c in term.words(NEVER, cols - 4)]

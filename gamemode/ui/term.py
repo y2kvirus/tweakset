@@ -27,7 +27,6 @@ RESTORE = "#8a1f12"    # dark red, on CREAM: [A] Restore while on
 STATUS_BG = "#22361f"  # forest status bar
 BANNER_BG = "#2a1608"
 HOVER_FG = BG          # a hovered or selected action: dark on apricot
-LOGO_BANDS = ("#ffe6a8", "#ffc35e", "#ff9a3c", "#ff6a3d", "#d8452e", "#7fae4a")
 RASTER = ("#3c4a22", "#c8562a", "#ff9a3c", "#ffe6a8", "#ff9a3c", "#c8562a", "#3c4a22")
 
 BOX_ON = "■"           # a selected "[ ]" item's box
@@ -38,16 +37,7 @@ RESULT_COLORS ={"OK": OK, "DONE": OK, "SKIP": KEY, "OFF": DIM, "WOULD": WOULD, "
 
 # Every glyph the renderer emits beyond ASCII (tests measure each one).
 ELLIPSIS = "…"
-GLYPHS = "…─═│■●►▼█▓▒░▀╗╔╝╚║·°"
-LOGO = (
-    "████████╗██╗    ██╗███████╗ █████╗ ██╗  ██╗███████╗███████╗████████╗",
-    "╚══██╔══╝██║    ██║██╔════╝██╔══██╗██║ ██╔╝██╔════╝██╔════╝╚══██╔══╝",
-    "   ██║   ██║ █╗ ██║█████╗  ███████║█████╔╝ ███████╗█████╗     ██║   ",
-    "   ██║   ██║███╗██║██╔══╝  ██╔══██║██╔═██╗ ╚════██║██╔══╝     ██║   ",
-    "   ██║   ╚███╔███╔╝███████╗██║  ██║██║  ██╗███████║███████╗   ██║   ",
-    "   ╚═╝    ╚══╝╚══╝ ╚══════╝╚═╝  ╚═╝╚═╝  ╚═╝╚══════╝╚══════╝   ╚═╝   ",
-)
-LOGO_W = max(len(l) for l in LOGO)
+GLYPHS = "…─═│■●►▼█▓▒░▀·°"
 
 # The smallest grid the layout is built for; the window's minsize follows it.
 MIN_COLS, MIN_ROWS = 60, 26
@@ -294,20 +284,9 @@ def nav_lines(cols, current, go):
     return flow(groups, cols, indent=1, gap=1)
 
 
-def logo_fits(cols, rows) -> bool:
-    return cols >= LOGO_W + 2 and rows >= 40
-
-
-def header_lines(cols, rows, current, go, title_extra=""):
-    """Logo (or a one-line title when small), raster bar, nav strip, rule."""
-    out = []
-    if logo_fits(cols, rows):
-        left = (cols - LOGO_W) // 2
-        for i, l in enumerate(LOGO):
-            out.append([seg(" " * left), seg(l, LOGO_BANDS[i % len(LOGO_BANDS)], bold=True)])
-    else:
-        out.append(fit([seg(" "), seg("TWEAKSET", KEY, bold=True), seg(title_extra, DIM)], cols))
-    out.append(raster(cols))
+def header_lines(cols, current, go):
+    """Raster bar, nav strip, rule. No name or logo: the window title has it."""
+    out = [raster(cols)]
     out.extend(nav_lines(cols, current, go))
     out.append(rule(cols, "═", indent=1))
     return out
@@ -325,11 +304,12 @@ def raster(cols):
 
 def status_line(cols, parts, right):
     """The forest status bar. parts: [(text, color, bold, live)]."""
-    line = [seg(" "), seg("Tweakset", KEY, bold=True, bg=STATUS_BG)]
+    line = [seg(" ", bg=STATUS_BG)]
     for text, color, bold, live in parts:
         if not text:
             continue
-        line.append(seg(" │ ", ACTION, bg=STATUS_BG))
+        if len(line) > 1:
+            line.append(seg(" │ ", ACTION, bg=STATUS_BG))
         line.append(seg(text, color, bold=bold, bg=STATUS_BG, live=live))
     tail = [seg(right + " ", TEXT, bg=STATUS_BG)]
     gap = cols - width(line) - width(tail)

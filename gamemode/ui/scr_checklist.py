@@ -47,7 +47,7 @@ class ChecklistScreen(Screen):
         self.app.go("main")         # on_hide answers Cancel
 
     def build(self, cols):
-        lines = [term.head("TWEAKSET WILL CLOSE THESE APPS"), term.rule(cols),
+        lines = [term.head("THESE APPS WILL CLOSE"), term.rule(cols),
                  [seg("  Pick an app to keep it open this time.", DIM)]]
         lines += term.flow([term.key("", "Continue", term.Act(self._continue, system=True), hot=True),
                             term.key("", "Cancel", term.Act(self._cancel))], cols, gap=4)

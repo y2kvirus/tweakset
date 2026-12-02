@@ -4,6 +4,21 @@ Tweakset gets your Windows PC ready for a game or another heavy session, then re
 
 Tweakset runs entirely on your PC. It has no account, no telemetry, and no updater, and it doesn't connect to the internet.
 
+![The Tweakset main screen, with the Gaming profile picked and the Activate button](docs/screenshots/01-main.png)
+
+<details>
+<summary>More screenshots</summary>
+
+![Preview, listing each change Tweakset would make with its current and new value](docs/screenshots/02-preview.png)
+
+![The Modules screen, with a switch for each change](docs/screenshots/03-modules.png)
+
+![The Ready? screen, checking the PC before a session](docs/screenshots/04-ready.png)
+
+![The first step of first-run setup](docs/screenshots/05-setup.png)
+
+</details>
+
 ## What it changes
 
 You turn each change on or off, and save your choices as profiles. Tweakset comes with Gaming, Creative / Render, Local LLM, and Photo editing profiles, and you can add your own.

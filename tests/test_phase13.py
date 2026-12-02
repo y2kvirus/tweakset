@@ -189,6 +189,8 @@ def test_readme_covers_the_brief():
 
 
 def test_export_list_leaves_out_the_private_files():
+    if not (ROOT / "tools" / "export_public.py").exists():
+        pytest.skip("tools/export_public.py stays in the private repo")
     from tools import export_public
     files = export_public.public_files(ROOT)
     rel = {p.as_posix() for p in files}

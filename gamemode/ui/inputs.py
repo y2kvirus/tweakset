@@ -12,13 +12,28 @@ import tkinter as tk
 
 from gamemode.ui import term
 
-FIELD_BG = "#1c130c"
+def _colors():
+    c = term.hexcolor
+    return dict(bg=c(term.FIELD_BG), fg=c(term.CREAM), insertbackground=c(term.CREAM),
+                highlightbackground=c(term.FRAME), highlightcolor=c(term.ACTION),
+                selectbackground=c(term.ACTION), selectforeground=c(term.BG))
 
 
 def _style(app):
-    return dict(font=app.font, bg=FIELD_BG, fg=term.CREAM, insertbackground=term.CREAM, relief="flat",
-                borderwidth=0, highlightthickness=1, highlightbackground=term.FRAME,
-                highlightcolor=term.ACTION, selectbackground=term.ACTION, selectforeground=term.BG)
+    return dict(font=app.font, relief="flat", borderwidth=0, highlightthickness=1, **_colors())
+
+
+def retheme(widget):
+    """Recolor a live input after a theme change."""
+    if not isinstance(widget, (tk.Entry, tk.Text)) or alive(widget) is None:
+        return
+    extra = {}
+    if isinstance(widget, tk.Entry):
+        extra = dict(disabledbackground=term.hexcolor(term.BG), disabledforeground=term.hexcolor(term.DIM))
+    try:
+        widget.configure(**_colors(), **extra)
+    except tk.TclError:
+        pass
 
 
 def _bind(app, widget, on_enter, on_escape):
@@ -42,7 +57,8 @@ def entry(app, value, on_enter=None, on_escape=None, enabled=True):
     body = getattr(app, "body", None)
     if body is None:
         return None
-    w = tk.Entry(body, disabledbackground=term.BG, disabledforeground=term.DIM, **_style(app))
+    w = tk.Entry(body, disabledbackground=term.hexcolor(term.BG), disabledforeground=term.hexcolor(term.DIM),
+                 **_style(app))
     w.insert(0, value)
     if not enabled:
         w.configure(state="disabled")

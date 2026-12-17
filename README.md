@@ -65,6 +65,7 @@ Releases aren't code-signed yet, so Windows SmartScreen might warn you about an 
 
 - To turn Tweakset on, choose a profile and select **Activate**. To restore your PC, select it again.
 - To turn Tweakset on or off from anywhere, press Ctrl+Alt+G. You can change the shortcut in **Options**.
+- To change the colors, go to **Options** and select **Theme**. Each press steps to the next theme: Pacific Night, SoCal Sunset, Paper (light) or High Contrast.
 - To have Tweakset offer itself when you start a game, add the game to a profile. When the game closes, Tweakset can turn itself off.
 - To control Tweakset from a script, use `tweakset-cli.exe --status`, `--activate [--profile NAME]`, or `--restore`. To see what would happen without changing anything, add `--dry-run`.
 

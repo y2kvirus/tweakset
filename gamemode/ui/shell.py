@@ -23,7 +23,7 @@ import tkinter.font as tkfont
 
 import customtkinter as ctk
 
-from gamemode.ui import msgline, term
+from gamemode.ui import inputs, msgline, term
 from gamemode.ui.msgline import Message, Messages
 from gamemode.ui.scr_checklist import ChecklistScreen
 from gamemode.ui.scr_discover import DiscoverScreen
@@ -90,13 +90,13 @@ class Shell:
         self.msgs = Messages()
         self._redraw_due = False
 
-        self.outer = tk.Frame(self, bg=term.BG, borderwidth=0, highlightthickness=0)
+        self.outer = tk.Frame(self, bg=term.hexcolor(term.BG), borderwidth=0, highlightthickness=0)
         self.outer.pack(fill="both", expand=True)
         self.outer.grid_columnconfigure(0, weight=1)
         self.header = TextPane(self.outer, self.font, on_act=self._click)
         self.msgpane = TextPane(self.outer, self.font, bg=term.BANNER_BG, on_act=self._click)
         self.body = TextPane(self.outer, self.font, on_act=self._click, scroll=True)
-        self.dock_rule = tk.Frame(self.outer, bg=term.FRAME, height=1)
+        self.dock_rule = tk.Frame(self.outer, bg=term.hexcolor(term.FRAME), height=1)
         self.dock = TextPane(self.outer, self.font, bg=term.LOG_BG, on_act=self._click)
         self.status = TextPane(self.outer, self.font, bg=term.STATUS_BG, on_act=self._click)
         for row, w in enumerate((self.header, self.msgpane, self.body, self.dock_rule, self.dock, self.status)):
@@ -200,6 +200,26 @@ class Shell:
         self.poller.set_task(new.poll_task if new.poll_s else None, new.poll_s)
         self.header.render(term.header_lines(self.cols, self.screen, self.go), keep_scroll=False)
         self.redraw(top=True)
+
+    def apply_theme(self, name):
+        """Switch to theme `name` (term.THEMES) and recolor every pane, input
+        and the window at once; nothing is rebuilt but the text."""
+        if not term.set_theme(name) or not hasattr(self, "body"):
+            return
+        bg = term.hexcolor(term.BG)
+        try:
+            self.configure(fg_color=bg)
+        except Exception:
+            pass
+        self.outer.configure(bg=bg)
+        self.dock_rule.configure(bg=term.hexcolor(term.FRAME))
+        for pane in (self.header, self.msgpane, self.body, self.dock, self.status):
+            pane.retheme()
+        for w in self.body.winfo_children():
+            inputs.retheme(w)
+        self.header.render(term.header_lines(self.cols, self.screen, self.go), keep_scroll=False)
+        self._render_dock()
+        self.redraw()
 
     def redraw(self, top=False):
         """Rebuild the current screen's body (scroll position kept unless

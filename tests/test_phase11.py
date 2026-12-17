@@ -677,7 +677,7 @@ def test_activate_is_the_one_bold_green_thing_on_main():
     assert "Activate" in "".join(x.t for x in green)
     on = MainScreen(FakeApp(on=True)).build(100)
     a = [x for line in on.lines for x in line if x.act is on.keys["a"]]
-    assert all(x.bg == term.CREAM and x.bold for x in a) and "Restore" in "".join(x.t for x in a)
+    assert all(x.bg == term.RESTORE_BG and x.bold for x in a) and "Restore" in "".join(x.t for x in a)
     assert any(x.fg == term.RESTORE for x in a)
 
 

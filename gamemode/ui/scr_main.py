@@ -47,10 +47,10 @@ class MainScreen(Screen):
             return [seg("  ")] + term.key(letter, label, a, **style)
 
         # Activate is the one bold green thing on the screen (Phase 11 Part 1
-        # fixes): leaf green to activate, dark red on cream to restore.
+        # fixes): green to activate, RESTORE on RESTORE_BG to restore.
         if on:
             first = item("A", "Restore everything ", app.main_toggle, system=True, color=term.RESTORE,
-                         bold=True, bg=CREAM)
+                         bold=True, bg=term.RESTORE_BG)
         else:
             first = item("A", f"Activate {profile}", app.main_toggle, system=True, color=OK, bold=True)
         menu = [

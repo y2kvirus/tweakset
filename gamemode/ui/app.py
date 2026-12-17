@@ -82,8 +82,9 @@ class App(Shell, ctk.CTk):
         # One instance shared with the worker thread; Journal locks internally.
         self.journal = Journal()
 
+        term.set_theme(self.cfg.get("ui", {}).get("theme"))
         self.title(APP_NAME)
-        self.configure(fg_color=term.BG)
+        self.configure(fg_color=term.hexcolor(term.BG))
         try:
             self.iconbitmap(str(ICON_ICO))
         except Exception:
@@ -1118,6 +1119,12 @@ class App(Shell, ctk.CTk):
         save_settings(self.cfg)
         self.redraw()
 
+    def set_theme(self, name):
+        """Options' Theme row: save the pick and recolor the window now."""
+        self.cfg.setdefault("ui", {})["theme"] = term.theme_id(name)
+        save_settings(self.cfg)
+        self.apply_theme(name)      # recolors and redraws
+
     def pack_text(self) -> str:
         if machine.error():
             return f"Couldn't load machine.json: {machine.error()}. Using generic defaults."
@@ -1237,7 +1244,7 @@ class App(Shell, ctk.CTk):
         try:
             image = Image.open(ICON_PNG)
         except Exception:
-            image = Image.new("RGBA", (64, 64), term.ACTION)
+            image = Image.new("RGBA", (64, 64), term.hexcolor(term.ACTION))
         menu = pystray.Menu(
             pystray.MenuItem("Show Tweakset", lambda: self._call_soon(self._show_window), default=True),
             pystray.MenuItem("Activate Tweakset", lambda: self._call_soon(self.tray_activate)),

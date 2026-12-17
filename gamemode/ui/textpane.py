@@ -21,16 +21,15 @@ from gamemode.ui import term
 
 class TextPane(tk.Text):
     def __init__(self, master, font, bg=term.BG, on_act=None, scroll=False):
-        super().__init__(master, font=font, bg=bg, fg=term.TEXT, wrap="none", borderwidth=0,
+        super().__init__(master, font=font, wrap="none", borderwidth=0,
                          highlightthickness=0, padx=0, pady=0, spacing1=0, spacing2=0, spacing3=0,
                          cursor="arrow", insertwidth=0, takefocus=0, exportselection=False,
-                         selectbackground=bg, inactiveselectbackground=bg, height=1, width=1,
-                         state="disabled")
+                         height=1, width=1, state="disabled")
         # No Text class bindings: nothing to type, select or drag.
         self.bindtags((str(self), str(self.winfo_toplevel()), "all"))
         self.on_act = on_act or (lambda act: act())
-        self.bg = bg
-        self._styles = {}        # tag name -> (fg, bold, bg)
+        self.bg = bg             # a term role
+        self._styles = {}        # tag name -> (fg, bold, bg), as roles
         self._bold = None
         self._acts = []          # Act per action tag index
         self._selected = None
@@ -40,12 +39,23 @@ class TextPane(tk.Text):
         self.enter_col = None    # the pane's width in cells, for the [Enter] marker
         if scroll:
             self.bind("<MouseWheel>", self._wheel)
+        self.retheme()
+
+    def retheme(self):
+        """Recolor the pane and every style tag from the current theme
+        (term.set_theme); the text itself stays."""
+        bg = term.hexcolor(self.bg)
+        self.configure(bg=bg, fg=term.hexcolor(term.TEXT), selectbackground=bg, inactiveselectbackground=bg)
+        for name, (fg, _bold, sbg) in self._styles.items():
+            self.tag_configure(name, foreground=term.hexcolor(fg), background=term.hexcolor(sbg) or "")
+        if self._selected is not None:
+            self._highlight(f"act{self._selected}", True)
 
     # -- drawing --------------------------------------------------------------------
     def _style(self, fg, bold, bg):
         name = f"s{fg}{'b' if bold else ''}{bg or ''}"
         if name not in self._styles:
-            self.tag_configure(name, foreground=fg, background=bg or "",
+            self.tag_configure(name, foreground=term.hexcolor(fg), background=term.hexcolor(bg) or "",
                                font=self._bold_font() if bold else "")
             self._styles[name] = (fg, bold, bg)
         return name
@@ -158,7 +168,8 @@ class TextPane(tk.Text):
     def _highlight(self, tag, on):
         try:
             if on:
-                self.tag_configure(tag, background=term.ACTION, foreground=term.HOVER_FG)
+                self.tag_configure(tag, background=term.hexcolor(term.ACTION),
+                                   foreground=term.hexcolor(term.HOVER_FG))
                 self.tag_raise(tag)
             else:
                 self.tag_configure(tag, background="", foreground="")

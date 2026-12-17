@@ -78,7 +78,7 @@ APP_DEFAULTS = {
     "observability": {"sample_s": 5, "history_max_kb": 1024, "chart_points": 120, "settle_s": 2},
     # Phase 11.0: pause Tk during a border drag so the frame follows the
     # mouse (ui/winresize.py). false = the old stepping resize.
-    "ui": {"smooth_resize": True},
+    "ui": {"smooth_resize": True, "theme": "pacific_night"},   # theme: an id in ui/term.THEMES
     # Phase 9 frametimes (core/frametimes.py, core/abtest.py; shelved, no UI).
     # presentmon_path "" = detect; a PresentMon is used only if signed by one
     # of `signers`; never_capture names are never measured and stop a capture
@@ -157,6 +157,7 @@ _LIMITS = {
     ("observability", "chart_points"): _num_between(10, 1000),
     ("observability", "settle_s"): _num_between(0, 30),
     ("ui", "smooth_resize"): (lambda v: isinstance(v, bool)),
+    ("ui", "theme"): (lambda v: isinstance(v, str) and 0 < len(v) <= 40),
     ("frametimes", "presentmon_path"): (lambda v: isinstance(v, str)),
     ("frametimes", "signers"): (lambda v: isinstance(v, list) and all(isinstance(x, str) for x in v)),
     ("frametimes", "never_capture"): (lambda v: isinstance(v, list) and all(isinstance(x, str) for x in v)),

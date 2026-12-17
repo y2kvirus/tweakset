@@ -120,6 +120,7 @@ class OptionsScreen(Screen):
         lines.extend(note("Starts minimized, with no UAC prompt.", cols))
         switch("Minimize to tray on close", cfg.get("minimize_to_tray_on_close", True),
                lambda: self._flip("minimize_to_tray_on_close"))
+        choice("Theme", term.theme_name(), lambda: app.set_theme(term.next_theme()))
         switch("Dry run", cfg.get("dry_run"), lambda: self._flip("dry_run"))
         lines.extend(note("Log only, no changes.", cols))
         switch("Free RAM unloads Ollama models", cfg.get("free_ram", {}).get("unload_ollama"),

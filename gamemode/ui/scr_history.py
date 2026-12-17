@@ -14,7 +14,7 @@ from gamemode.ui.term import ACTION, ACTIVE, CREAM, DIM, TEXT, seg
 
 SHOWN = 30                       # sessions listed; older ones stay in the file
 CHART_COLS, CHART_ROWS = 72, 6
-COLORS = {"ram_used_gb": "#ffa24c", "vram_used_gb": "#a3d16b", "cpu_temp_c": "#e8433a"}
+COLORS = {"ram_used_gb": term.ACTION, "vram_used_gb": term.OK, "cpu_temp_c": term.FAIL}   # roles
 
 
 class HistoryScreen(Screen):
@@ -65,10 +65,10 @@ class HistoryScreen(Screen):
     def _ensure_canvas(self, cols):
         self.canvas = inputs.alive(self.canvas)   # a render without a chart destroys it
         if self.canvas is None and getattr(self.app, "body", None) is not None:
-            self.canvas = Canvas(self.app.body, bg="#15100b", highlightthickness=0, borderwidth=0)
+            self.canvas = Canvas(self.app.body, highlightthickness=0, borderwidth=0)
         if self.canvas is not None:
             w, h = self.chart_size(cols)
-            self.canvas.configure(width=w, height=h)
+            self.canvas.configure(width=w, height=h, bg=term.hexcolor(term.CHART_BG))
         return self.canvas
 
     def build(self, cols):
@@ -151,12 +151,12 @@ class HistoryScreen(Screen):
         c.delete("all")
         w, h = self.chart_size(cols)
         for frac in (0.25, 0.5, 0.75):
-            c.create_line(0, h * frac, w, h * frac, fill="#2a1a10")
+            c.create_line(0, h * frac, w, h * frac, fill=term.hexcolor(term.CHART_GRID))
         for key, _label, _unit in session.SERIES:
             values = series.get(key, [])
             if session.series_range(values) is None:
                 continue
-            color = COLORS[key]
+            color = term.hexcolor(COLORS[key])
             for run in session.chart_segments(values, w, h):
                 if len(run) == 1:
                     x, y = run[0]

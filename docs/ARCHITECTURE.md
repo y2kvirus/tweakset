@@ -83,6 +83,7 @@ The window is a customtkinter root holding a stack of read-only `tk.Text` panes 
 - Threading: activate and restore run on a worker thread; its log lines and any call from another thread (pipe, hotkey, tray, poller) reach Tk only through `App._call_soon`, drained on the Tk thread. Nothing calls `run_hidden` or a module's `probe()` on the Tk thread.
 - `ui/poller.py`: one background thread for power plan, probes, RAM and session samples, plus the shown screen's own task.
 - Tray: pystray's thread isn't a daemon, so every exit goes through `App._exit_now()` (stops the poller and the tray, then `os._exit(0)`). There are no tray notifications; results go to the activity log.
+- Colors: segments and screens carry color roles (`term.TEXT`, `term.ACTION`...), never colors. `ui/term.py` holds every theme in `THEMES`, and `term.hexcolor(role)` is the only way a color reaches Tk. `Shell.apply_theme` recolors every pane in place. A new theme sets every role in `term.ROLES`, and its text roles keep 4.5:1 contrast on every background (`tests/test_themes.py`).
 - `ui/winresize.py`: a window subclass pauses Tcl event servicing while the border is dragged, so the window resizes smoothly and lays out once on release. Never call tkinter inside that subclass procedure: it aborts the process.
 - Wording: short and plain. Lead with the verb or the fact, no internal names, no "(s)".
 

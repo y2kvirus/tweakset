@@ -10,24 +10,107 @@ import re
 
 from gamemode.core import logfmt
 
-# -- palette (board 9, 2026-10-24: warm sunset/nature) -----------------------------------
-BG = "#0c0806"         # warm near-black
-LOG_BG = "#100a06"     # the docked log
-TEXT = "#c9b79c"       # sand
-DIM = "#8a755e"        # hints, units, separators
-CREAM = "#fff1dc"      # values, names
-FRAME = "#c8562a"      # burnt-orange rules
-ACTION = "#ffa24c"     # apricot: clickable words
-KEY = "#ffd166"        # gold: hotkey letters
-ACTIVE = "#ff6a3d"     # sunset: ACTIVE, aggressive tiers, DRY RUN
-OK = "#a3d16b"         # leaf: OK, section bullets
-WOULD = "#8fc1a9"      # sage: dry-run results
-FAIL = "#e8433a"       # coral
-RESTORE = "#8a1f12"    # dark red, on CREAM: [A] Restore while on
-STATUS_BG = "#22361f"  # forest status bar
-BANNER_BG = "#2a1608"
-HOVER_FG = BG          # a hovered or selected action: dark on apricot
-RASTER = ("#3c4a22", "#c8562a", "#ff9a3c", "#ffe6a8", "#ff9a3c", "#c8562a", "#3c4a22")
+# -- palette: color roles, resolved through the chosen theme -----------------------------
+# Screens and segments carry a role name, never a color, so a theme change
+# applies everywhere with one redraw. hexcolor(role) gives the color; Tk only
+# ever sees that (TextPane, Shell, inputs and the History chart call it).
+BG = "bg"               # the window
+LOG_BG = "log_bg"       # the docked log
+TEXT = "text"           # body text
+DIM = "dim"             # hints, units, separators
+CREAM = "bright"        # values, names (the strongest text color)
+FRAME = "frame"         # rules
+ACTION = "action"       # clickable words
+KEY = "key"             # screen digits, the command line
+ACTIVE = "active"       # ACTIVE, aggressive tiers, DRY RUN, warnings
+OK = "ok"               # OK, section bullets, Activate
+WOULD = "would"         # dry-run results
+FAIL = "fail"
+RESTORE = "restore"     # [A] Restore everything while on, on RESTORE_BG
+RESTORE_BG = "restore_bg"
+STATUS_BG = "status_bg"
+BANNER_BG = "banner_bg"
+FIELD_BG = "field_bg"   # text inputs
+CHART_BG = "chart_bg"   # the History chart
+CHART_GRID = "chart_grid"
+HOVER_FG = BG           # a hovered or selected action: BG on ACTION
+RASTER = tuple(f"raster{i}" for i in range(7))
+
+ROLES = (BG, LOG_BG, TEXT, DIM, CREAM, FRAME, ACTION, KEY, ACTIVE, OK, WOULD, FAIL, RESTORE, RESTORE_BG,
+         STATUS_BG, BANNER_BG, FIELD_BG, CHART_BG, CHART_GRID) + RASTER
+
+
+def _theme(name, raster, **roles):
+    roles.update(zip(RASTER, raster))
+    return {"name": name, "colors": roles}
+
+
+# Every text role clears 4.5:1 contrast on every background of its theme
+# except SoCal Sunset, kept as it was (tests/test_themes.py).
+THEMES = {
+    "pacific_night": _theme(
+        "Pacific Night", ("#1e2b37", "#2d4356", "#44657d", "#6a8fa8", "#44657d", "#2d4356", "#1e2b37"),
+        bg="#161b21", log_bg="#12171c", text="#c5ced8", dim="#8d99a6", bright="#eef2f6", frame="#3b4754",
+        action="#86bede", key="#e3c88f", active="#e9a671", ok="#94c9a0", would="#93c7c2", fail="#ec8a86",
+        restore="#5a1d1a", restore_bg="#eef2f6", status_bg="#21303b", banner_bg="#1f2933",
+        field_bg="#1f262e", chart_bg="#1a2027", chart_grid="#2a333d"),
+    "socal_sunset": _theme(   # board 9, 2026-10-24: warm sunset/nature
+        "SoCal Sunset", ("#3c4a22", "#c8562a", "#ff9a3c", "#ffe6a8", "#ff9a3c", "#c8562a", "#3c4a22"),
+        bg="#0c0806", log_bg="#100a06", text="#c9b79c", dim="#8a755e", bright="#fff1dc", frame="#c8562a",
+        action="#ffa24c", key="#ffd166", active="#ff6a3d", ok="#a3d16b", would="#8fc1a9", fail="#e8433a",
+        restore="#8a1f12", restore_bg="#fff1dc", status_bg="#22361f", banner_bg="#2a1608",
+        field_bg="#1c130c", chart_bg="#15100b", chart_grid="#2a1a10"),
+    "paper": _theme(
+        "Paper", ("#ebe6dc", "#ddd0b9", "#cbb08a", "#bb9363", "#cbb08a", "#ddd0b9", "#ebe6dc"),
+        bg="#f7f5f0", log_bg="#eeebe4", text="#30353b", dim="#5d6570", bright="#101418", frame="#c4bdb1",
+        action="#1d5f8a", key="#7f5300", active="#9a4116", ok="#276a33", would="#286b66", fail="#a8261f",
+        restore="#fff6f2", restore_bg="#9c2a1d", status_bg="#e9e5dc", banner_bg="#ece5d6",
+        field_bg="#ffffff", chart_bg="#efebe3", chart_grid="#d9d2c5"),
+    "high_contrast": _theme(
+        "High Contrast", ("#262626", "#4d4d4d", "#808080", "#e6e6e6", "#808080", "#4d4d4d", "#262626"),
+        bg="#000000", log_bg="#000000", text="#ffffff", dim="#c8c8c8", bright="#ffffff", frame="#9a9a9a",
+        action="#6fe3ff", key="#ffee55", active="#ffb347", ok="#6dff8f", would="#9ffff0", fail="#ff7a7a",
+        restore="#000000", restore_bg="#ffee55", status_bg="#1c1c1c", banner_bg="#1c1c1c",
+        field_bg="#111111", chart_bg="#0a0a0a", chart_grid="#3a3a3a"),
+}
+DEFAULT_THEME = "pacific_night"
+_current = THEMES[DEFAULT_THEME]["colors"]
+_current_id = DEFAULT_THEME
+
+
+def theme_id(name=None) -> str:
+    """A known theme id: name when it is one, else the default."""
+    return name if name in THEMES else DEFAULT_THEME
+
+
+def set_theme(name) -> bool:
+    """Make `name` (unknown: the default) the theme. True when it changed."""
+    global _current, _current_id
+    tid = theme_id(name)
+    changed = tid != _current_id
+    _current, _current_id = THEMES[tid]["colors"], tid
+    return changed
+
+
+def current_theme() -> str:
+    return _current_id
+
+
+def theme_name(tid=None) -> str:
+    return THEMES[theme_id(tid if tid is not None else _current_id)]["name"]
+
+
+def next_theme(tid=None) -> str:
+    ids = list(THEMES)
+    i = ids.index(theme_id(tid if tid is not None else _current_id))
+    return ids[(i + 1) % len(ids)]
+
+
+def hexcolor(role):
+    """The current theme's color for a role; anything else (a "#rrggbb"
+    color, "" or None) is returned as it is."""
+    return _current.get(role, role) if isinstance(role, str) else role
+
 
 BOX_ON = "■"           # a selected "[ ]" item's box
 ENTER = "[Enter]"      # at the right edge of the selected item's row

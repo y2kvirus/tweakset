@@ -15,7 +15,7 @@ from gamemode.ui import term
 def _colors():
     c = term.hexcolor
     return dict(bg=c(term.FIELD_BG), fg=c(term.CREAM), insertbackground=c(term.CREAM),
-                highlightbackground=c(term.FRAME), highlightcolor=c(term.ACTION),
+                highlightbackground=c(term.FIELD_BORDER), highlightcolor=c(term.ACTION),
                 selectbackground=c(term.ACTION), selectforeground=c(term.BG))
 
 

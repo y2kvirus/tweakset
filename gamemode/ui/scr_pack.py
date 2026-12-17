@@ -96,7 +96,7 @@ class PackScreen(Screen):
     def _field(self, name, value, apply=None):
         # Esc puts back the value saved now, not the one the field was made with (11.1)
         self.saved[name] = value
-        if name not in self.fields:
+        if inputs.alive(self.fields.get(name)) is None:   # a render that left it out destroyed it
             self.fields[name] = inputs.entry(self.app, value, on_enter=apply,
                                              on_escape=lambda: inputs.set_value(self.fields.get(name),
                                                                                 self.saved.get(name, value)))
@@ -226,6 +226,8 @@ class PackScreen(Screen):
 
     def _check_task(self, raw, what, task):
         self.checking = True
+        # What the save depends on, checked again when the answer comes back.
+        form, before = self.form, self._pack()
         self.status["ai"] = (f"Checking the task {task}...", True)
         self.app.redraw()
 
@@ -234,11 +236,18 @@ class PackScreen(Screen):
                 ok, why = stop_ai_servers.check_task(task)
             except Exception as e:
                 ok, why = False, str(e)
-            self.app._call_soon(self._task_checked, raw, what, task, ok, why)  # never Tk from a worker
+            self.app._call_soon(self._task_checked, raw, what, task, ok, why, form, before)  # never Tk from a worker
         threading.Thread(target=work, daemon=True).start()
 
-    def _task_checked(self, raw, what, task, ok, why):
+    def _task_checked(self, raw, what, task, ok, why, form=None, before=None):
         self.checking = False
+        if form is not None and self.form is not form:
+            return      # cancelled, or the screen was left: save nothing
+        if before is not None and self._pack() != before:
+            # Saving `raw` now would undo what changed in the pack meanwhile.
+            self._done("ai", False, "Not saved: the machine pack changed while the task was checked. "
+                                    "Save the server again.")
+            return
         if not ok:
             self._done("ai", False, f"Not saved: {task} {why}. It must run "
                                     "as you, not elevated, only when you're logged on.")

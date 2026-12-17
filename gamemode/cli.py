@@ -45,14 +45,22 @@ REPLY_TIMEOUT_S = 600      # activate/restore can wait on services and /health
 
 
 class _Parser(argparse.ArgumentParser):
+    """The app's own parser: it runs inside the elevated GUI on argv that
+    came over the pipe, so it must never exit the process (no --help)."""
     def error(self, message):
         raise ValueError(message)
 
+    def exit(self, status=0, message=None):
+        raise ValueError(message or "not a command")
+
 
 def build_parser(strict=True):
-    cls = argparse.ArgumentParser if strict else _Parser
+    if strict:
+        cls, extra = argparse.ArgumentParser, {}
+    else:
+        cls, extra = _Parser, {"add_help": False}
     p = cls(prog="tweakset-cli", description="Turn Tweakset on or off, or show its state.",
-            epilog=EXIT_CODES_HELP, formatter_class=argparse.RawDescriptionHelpFormatter)
+            epilog=EXIT_CODES_HELP, formatter_class=argparse.RawDescriptionHelpFormatter, **extra)
     verbs = p.add_mutually_exclusive_group(required=True)
     verbs.add_argument("--activate", action="store_true", help="turn Tweakset on")
     verbs.add_argument("--restore", action="store_true", help="turn Tweakset off (revert everything)")
@@ -115,12 +123,12 @@ def read_offline_state() -> dict:
         session = [e for e in journal.get("entries", []) if e.get("kind", "session") == "session"]
         state["entries"] = len(session)
         state["modules"] = list(dict.fromkeys(str(e.get("module_id")) for e in session))
-    except (OSError, ValueError, AttributeError):
+    except (OSError, ValueError, AttributeError, TypeError):   # a damaged file reads as unknown
         pass
     try:
         slug = read_json(paths.settings_file()).get("active_profile", "base")
         state["profile"] = read_json(paths.profiles_dir() / f"{slug}.json").get("name", slug)
-    except (OSError, ValueError, AttributeError):
+    except (OSError, ValueError, AttributeError, TypeError):   # a damaged file reads as unknown
         pass
     return state
 

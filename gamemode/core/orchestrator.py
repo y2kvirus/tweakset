@@ -124,7 +124,11 @@ def _revert_entries(entries, ctx, journal, by_id, outcome=None):
             ctx.log(f"  {m.label}: revert failed: {e}" + FAIL)
             ok = False
         if ok and not ctx.dry_run:
-            journal.remove(entry)
+            try:
+                journal.remove(entry)
+            except Exception as e:   # keep going: the older entries still need reverting
+                ctx.log(f"  {m.label}: reverted, but couldn't update the journal: {e}" + FAIL)
+                ok = False
         if ok:
             reverted.append(what)
         else:

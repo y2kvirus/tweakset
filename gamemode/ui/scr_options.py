@@ -55,7 +55,7 @@ class OptionsScreen(Screen):
     def _field(self, name, value, apply):
         # Esc puts back the value saved now, not the one the field was made with (11.1)
         self.saved[name] = value
-        if name not in self.fields:
+        if inputs.alive(self.fields.get(name)) is None:   # a render that left it out destroyed it
             self.fields[name] = inputs.entry(self.app, value, on_enter=apply,
                                              on_escape=lambda: inputs.set_value(self.fields.get(name),
                                                                                 self.saved.get(name, value)))

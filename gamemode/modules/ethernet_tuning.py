@@ -164,6 +164,12 @@ class EthernetTuning(Module):
         entry = ctx.record(dict(prior, values={k: values[k] for k in todo}))
         ok = write_values(adapter["guid"], todo)
         after = (_by_guid(read_adapters(), adapter["guid"]) or {}).get("values", {})
+        if not any(k in after for k in todo):
+            # No read-back (the adapter is still restarting, or PowerShell
+            # failed) isn't proof nothing changed. Keep the backup: Undo
+            # checks the adapter first and only sets back what differs.
+            ctx.log(f"  Couldn't read {name}'s settings back; kept the backup so you can undo it" + FAIL)
+            return
         changed = {k: values[k] for k in todo if after.get(k) == todo[k]}
         if not changed:
             ctx.discard(entry)

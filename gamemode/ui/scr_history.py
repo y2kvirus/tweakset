@@ -7,7 +7,7 @@ import time
 from tkinter import Canvas
 
 from gamemode.core import frametimes, history, logfmt, session, stats
-from gamemode.ui import term
+from gamemode.ui import inputs, term
 from gamemode.ui.msgline import Choice
 from gamemode.ui.screen import Screen, View
 from gamemode.ui.term import ACTION, ACTIVE, CREAM, DIM, TEXT, seg
@@ -63,6 +63,7 @@ class HistoryScreen(Screen):
         return max(10, min(CHART_COLS, cols - 4)) * char_w, CHART_ROWS * line_h
 
     def _ensure_canvas(self, cols):
+        self.canvas = inputs.alive(self.canvas)   # a render without a chart destroys it
         if self.canvas is None and getattr(self.app, "body", None) is not None:
             self.canvas = Canvas(self.app.body, bg="#15100b", highlightthickness=0, borderwidth=0)
         if self.canvas is not None:
@@ -141,6 +142,7 @@ class HistoryScreen(Screen):
 
     def after_render(self, cols):
         """Tk thread, after the body is drawn: paint the selected chart."""
+        self.canvas = inputs.alive(self.canvas)
         if self.canvas is None or not self.entries:
             return
         e = self.entries[:SHOWN][min(self.selected, len(self.entries[:SHOWN]) - 1)]

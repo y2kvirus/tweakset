@@ -127,6 +127,7 @@ _LIMITS = {
     ("hotkey",): (lambda v: isinstance(v, str)),
     ("profile_upgrades",): (lambda v: isinstance(v, list) and all(isinstance(x, str) for x in v)),
     ("settings_version",): (lambda v: isinstance(v, int)),
+    ("active_profile",): (lambda v: isinstance(v, str)),
     ("never_touch",): (lambda v: isinstance(v, list) and len(v) <= 200
                        and all(isinstance(x, str) and 0 < len(x) <= 260 for x in v)),
     ("preflight", "power_sequence"): (lambda v: isinstance(v, str) and len(v) <= 600),
@@ -188,9 +189,11 @@ def _sanitize(settings: dict, base=None) -> dict:
     for path, ok in _LIMITS.items():
         node, default, builtin = settings, base, APP_DEFAULTS
         for key in path[:-1]:
+            # The pack's value can be broken too; then the built-in one is the base.
+            default = default.get(key) if isinstance(default.get(key), dict) else builtin[key]
             if not isinstance(node.get(key), dict):
-                node[key] = copy.deepcopy(default[key])
-            node, default, builtin = node[key], default[key], builtin[key]
+                node[key] = copy.deepcopy(default)
+            node, builtin = node[key], builtin[key]
         if not ok(node.get(path[-1])):
             fallback = default.get(path[-1])
             node[path[-1]] = copy.deepcopy(fallback if ok(fallback) else builtin[path[-1]])
@@ -264,7 +267,9 @@ def load_settings(legacy=None) -> dict:
     elif legacy:
         stored = {k: legacy[k] for k in APP_DEFAULTS if k in legacy}
     stored = stored if isinstance(stored, dict) else {}
-    upgraded = path.exists() and stored.get("settings_version", 1) < 2
+    version = stored.get("settings_version", 1)
+    version = version if isinstance(version, (int, float)) and not isinstance(version, bool) else 1
+    upgraded = path.exists() and version < 2
     if upgraded:
         stored = {k: v for k, v in stored.items() if k not in PACK_OWNED_V1}
         stored["settings_version"] = 2

@@ -412,10 +412,19 @@ class App(Shell, ctk.CTk):
                 notes.append(f"The preview stopped early: {ret['error']}")
             self.screens["preview"].show(title, changes,
                                          run_label="Restore now" if restoring else "Activate now",
-                                         on_run=self._do_restore if restoring else (lambda: self._do_activate("window")),
+                                         on_run=self._do_restore if restoring else self._preview_activate,
                                          notes=notes)
             self.go("preview")
         self._run_async(run, cfg=dict(self.cfg, dry_run=True), on_done=done)
+
+    def _preview_activate(self):
+        """Preview's Activate now. Tweakset may have been turned on (hotkey,
+        CLI, an offer) since the preview was made."""
+        if self.toggle_restores():
+            self._append_log("Tweakset is already on. Restore first to activate again.")
+            self.redraw()
+            return
+        self._do_activate("window")
 
     def _surface_window(self):
         """Show the window for a question, but never over a fullscreen app and
@@ -548,7 +557,7 @@ class App(Shell, ctk.CTk):
             return
         for line in rejected:
             self._append_log(f"Refused and removed: {line}")
-        self.redraw()
+        self.profiles_changed()   # a protected game in it protects that game from now on
         self._append_log(f"Imported profile {self.store.profiles[slug]['name']}")
 
     # -- state sync -------------------------------------------------
@@ -963,6 +972,14 @@ class App(Shell, ctk.CTk):
         threading.Thread(target=worker, daemon=True).start()
 
     def _poll_log_queue(self):
+        # Always reschedule: if this pump stops, the tray, hotkey and pipe
+        # (which all reach Tk through _call_soon) stop working too.
+        try:
+            self._drain_log_queue()
+        finally:
+            self.after(150, self._poll_log_queue)
+
+    def _drain_log_queue(self):
         done = None
         while True:
             try:
@@ -997,7 +1014,6 @@ class App(Shell, ctk.CTk):
                 except Exception as e:
                     self._append_log(f"ERROR: {e}")
         self._sampling = self._is_active()
-        self.after(150, self._poll_log_queue)
 
     # -- triggers: process watcher, fullscreen, dead-man (core/watcher.py) ---------------
     def _watch_order(self):
@@ -1274,7 +1290,17 @@ class App(Shell, ctk.CTk):
             self._append_log("Quit: an action is running; quit again when it finishes.")
             return
         self._append_log("Quit: restoring Normal Mode first.")
-        self._do_restore(on_done=lambda ret, lines: self._exit_now())
+        self._do_restore(on_done=self._quit_after_restore)
+
+    def _quit_after_restore(self, _ret, _lines):
+        left = len(self.journal.session_entries)
+        if left or self.journal.active:
+            # Quitting now would leave the changes on, which is what the
+            # user chose this option to avoid; the report says what failed.
+            self._append_log(f"Didn't quit: {logfmt.count(left, 'change', 'changes')} didn't revert. "
+                             "Try Restore again, or quit anyway.")
+            return
+        self._exit_now()
 
     def _quit_anyway(self):
         if self.journal.active:

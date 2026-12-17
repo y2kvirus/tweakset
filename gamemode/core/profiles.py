@@ -30,6 +30,7 @@ ahead of later phases) and skipped at activation with a log line.
 import copy
 import json
 import re
+import time
 from pathlib import Path
 
 from gamemode.core import paths, proc, registry, safety
@@ -124,7 +125,9 @@ def normalize(raw, rejected=None, base=False) -> dict:
             raise ProfileError("\"modules\" must be a list of module ids")
         clean = []
         for mid in mods:
-            if safety.forbidden_module_id(mid):
+            if not isinstance(mid, str):          # before the lookups below: a list isn't hashable
+                notes.append(f"{label}: ignored invalid module id {mid!r}")
+            elif safety.forbidden_module_id(mid):
                 notes.append(f"{label}: removed module id {mid!r} ({safety.PRIORITY_RULE})")
             elif mid in RETIRED_IDS:
                 notes.append(f"{label}: removed module id {mid!r} ({RETIRED_IDS[mid]})")
@@ -218,8 +221,10 @@ class ProfileStore:
                 raw = read_json(path)
                 notes = []
                 profile = normalize(raw, notes, base=(slug == BASE))
-            except (ValueError, OSError) as e:
+            except (ValueError, OSError, TypeError, AttributeError) as e:
                 self.rejections.append(f"Skipped profile file {path.name}: {e}")
+                if slug == BASE:
+                    self._set_aside(path)
                 continue
             if notes:
                 self.rejections.extend(notes)
@@ -228,6 +233,16 @@ class ProfileStore:
         if BASE not in self.profiles:
             self.save(self.default_base(), BASE)
         return self
+
+    def _set_aside(self, path):
+        """Keep a Default profile that didn't load, so writing a fresh one
+        doesn't lose the user's hand edits."""
+        keep = path.with_name(f"{path.name}.corrupt-{int(time.time())}")   # not *.json, so load() skips it
+        try:
+            path.replace(keep)
+            self.rejections.append(f"Kept the unreadable {path.name} as {keep.name}")
+        except OSError:
+            pass
 
     def save(self, profile, slug=None) -> str:
         """Write a (normalized) profile. Returns its slug."""

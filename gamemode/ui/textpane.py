@@ -10,7 +10,7 @@
   a redraw: they are only unplaced, never destroyed, by the pane.
 - Keyboard: Up/Down (or Tab) moves a selection over the actions, Enter or
   Space runs it, the same as a click. The selected action is filled
-  (dark on apricot), its "[ ]" box shows term.BOX_ON, and its row gets
+  (term.HOVER_FG on term.ACTION), its "[ ]" box shows term.BOX_ON, and its row gets
   term.ENTER at the right edge (column enter_col; screens leave
   term.ENTER_W columns free for it)."""
 import tkinter as tk

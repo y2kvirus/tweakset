@@ -39,6 +39,7 @@ def test_every_theme_sets_every_role():
         assert set(theme["colors"]) == set(term.ROLES), tid
         assert all(HEX.match(c) for c in theme["colors"].values()), tid
         assert theme["name"] and "(s)" not in theme["name"]
+    assert [t for t in term.THEMES if term.is_light(t)] == ["paper"]
 
 
 @pytest.mark.parametrize("tid", [t for t in term.THEMES if t != "socal_sunset"])
@@ -50,6 +51,10 @@ def test_text_is_legible_on_every_background(tid):
         for role in TEXT_ROLES:
             assert contrast(c[role], c[bg]) >= 4.5, (tid, role, bg)
     assert contrast(c[term.CREAM], c[term.FIELD_BG]) >= 4.5
+    for bg in (term.FIELD_BG, term.BG):                            # an input stands out before focus
+        assert contrast(c[term.FIELD_BORDER], c[bg]) >= 3, (tid, bg)
+    for role in (term.ACTION, term.OK, term.FAIL):                 # the History chart's lines
+        assert contrast(c[role], c[term.CHART_BG]) >= 3, (tid, role)
     assert contrast(c[term.HOVER_FG], c[term.ACTION]) >= 4.5      # a selected action
     assert contrast(c[term.RESTORE], c[term.RESTORE_BG]) >= 4.5
 
@@ -113,3 +118,37 @@ def test_a_pane_recolors_in_place(tkroot):  # noqa: F811
     assert pane.tag_cget(tag, "foreground") == "#6dff8f"
     assert str(pane.cget("bg")) == "#000000"
     pane.destroy()
+
+
+def test_apply_theme_recolors_the_whole_window(tkroot):  # noqa: F811
+    import tkinter as tk
+    import tkinter.font as tkfont
+    from types import SimpleNamespace
+    from gamemode.ui.shell import Shell
+    from gamemode.ui.textpane import TextPane
+    font = tkfont.Font(tkroot, family="Consolas", size=-13)
+    outer = tk.Frame(tkroot, bg=term.hexcolor(term.BG))
+    panes = {k: TextPane(outer, font, bg=bg) for k, bg in
+             (("header", term.BG), ("msgpane", term.BANNER_BG), ("body", term.BG), ("dock", term.LOG_BG),
+              ("status", term.STATUS_BG))}
+    field = tk.Entry(panes["body"])
+    drawn = []
+    fake = SimpleNamespace(outer=outer, dock_rule=tk.Frame(outer, bg=term.hexcolor(term.FRAME)), cols=80,
+                           screen="main", go=lambda n: None, configure=lambda **k: drawn.append(k),
+                           _render_dock=lambda: drawn.append("dock"), redraw=lambda: drawn.append("body"),
+                           **panes)
+    Shell.apply_theme(fake, "paper")
+    c = term.THEMES["paper"]["colors"]
+    assert str(outer.cget("bg")) == c["bg"] and str(fake.dock_rule.cget("bg")) == c["frame"]
+    assert str(panes["status"].cget("bg")) == c["status_bg"] and str(panes["dock"].cget("bg")) == c["log_bg"]
+    assert str(field.cget("bg")) == c["field_bg"]
+    assert {"fg_color": c["bg"]} in drawn and "dock" in drawn and "body" in drawn
+    drawn.clear()
+    Shell.apply_theme(fake, "paper")                 # already on: nothing to do
+    assert drawn == []
+    outer.destroy()
+
+
+def test_the_saved_theme_is_set_before_the_window_is_built():
+    src = (ROOT / "gamemode" / "ui" / "app.py").read_text(encoding="utf-8")
+    assert -1 < src.index('term.set_theme(self.cfg.get("ui", {}).get("theme"))') < src.index("self._build_shell()")

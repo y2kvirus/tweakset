@@ -83,6 +83,7 @@ class App(Shell, ctk.CTk):
         self.journal = Journal()
 
         term.set_theme(self.cfg.get("ui", {}).get("theme"))
+        ctk.set_appearance_mode("Light" if term.is_light() else "Dark")   # the title bar
         self.title(APP_NAME)
         self.configure(fg_color=term.hexcolor(term.BG))
         try:

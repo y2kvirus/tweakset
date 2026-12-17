@@ -208,6 +208,7 @@ class Shell:
             return
         bg = term.hexcolor(term.BG)
         try:
+            ctk.set_appearance_mode("Light" if term.is_light() else "Dark")   # the title bar
             self.configure(fg_color=bg)
         except Exception:
             pass

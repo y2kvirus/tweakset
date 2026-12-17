@@ -71,11 +71,23 @@ def test_preview_logs_one_preview_line_and_no_active_line(monkeypatch):
         busy=False, journal=SimpleNamespace(active=False), cfg={"dry_run": False, "profile": {"name": "Gaming"}},
         _run_async=run_async, _append_log=docked.append, go=lambda screen: shown.append(screen),
         screens={"preview": SimpleNamespace(show=lambda title, changes, **kw: shown.append((title, list(changes))))},
-        _do_restore=lambda: None, _do_activate=lambda source: None)
+        _do_restore=lambda: None, _do_activate=lambda source: None, _preview_activate=lambda: None)
     App._preview(fake)
     assert docked == ["Previewed activating Gaming. Nothing changed."]
     assert shown == [("Activating Gaming would change:", [("Close apps", "Something", "running", "closed")]),
                      "preview"]
+
+
+def test_preview_activate_refuses_when_tweakset_turned_on_meanwhile():
+    from gamemode.ui.app import App
+    logged, activated = [], []
+    fake = SimpleNamespace(toggle_restores=lambda: True, _append_log=logged.append, redraw=lambda: None,
+                           _do_activate=activated.append)
+    App._preview_activate(fake)
+    assert activated == [] and logged == ["Tweakset is already on. Restore first to activate again."]
+    fake.toggle_restores = lambda: False
+    App._preview_activate(fake)
+    assert activated == ["window"]
 
 
 # -- F3: a close-only session left on starts off with nothing to recover --------------------

@@ -282,7 +282,10 @@ def dns_query(server: str, name: str, timeout: float = 1.5):
             s.sendto(build_query(name, qid), (server, 53))
             while True:
                 data, _ = s.recvfrom(2048)
-                ips = parse_answers(data, qid)
+                try:
+                    ips = parse_answers(data, qid)
+                except (IndexError, ValueError, struct.error):   # a short or garbled reply
+                    continue
                 if ips is not None:
                     return ips
         except OSError:

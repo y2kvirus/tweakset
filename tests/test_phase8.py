@@ -221,8 +221,8 @@ def test_quit_asks_only_when_journal_active():
     exits, restores, asked = [], [], []
 
     def fake(active):
-        f = SimpleNamespace(journal=SimpleNamespace(active=active), screen="main", msgs=Messages(),
-                            busy=False, logged=[])
+        f = SimpleNamespace(journal=SimpleNamespace(active=active, session_entries=[]), screen="main",
+                            msgs=Messages(), busy=False, logged=[])
         f._exit_now = lambda: exits.append(1)
         f._show_window = lambda: None
         f._cancel_question = lambda: None
@@ -231,6 +231,7 @@ def test_quit_asks_only_when_journal_active():
         f.ask = lambda kind, text, choices, **kw: asked.append((kind, choices, kw)) or True
         f._quit_restore = lambda: app_mod.App._quit_restore(f)
         f._quit_anyway = lambda: app_mod.App._quit_anyway(f)
+        f._quit_after_restore = lambda ret, lines: app_mod.App._quit_after_restore(f, ret, lines)
         return f
 
     app_mod.App._quit_app(fake(False))
@@ -245,6 +246,10 @@ def test_quit_asks_only_when_journal_active():
     assert exits == [1] and restores == [] and "keeps running" in f.logged[-1]
     choices[0].fn()
     assert len(restores) == 1 and exits == [1]
+    f.journal.session_entries = [{"seq": 1}]          # a change didn't revert: keep running
+    restores[0](None, [])
+    assert exits == [1] and "Didn't quit" in f.logged[-1]
+    f.journal.active, f.journal.session_entries = False, []
     restores[0](None, [])                            # restored: now quit
     assert exits == [1, 1]
     choices[1].fn()

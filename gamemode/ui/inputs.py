@@ -61,13 +61,26 @@ def text(app, value, rows, on_escape=None):
     return w
 
 
+def alive(widget):
+    """widget, or None if Tk has destroyed it. A render that leaves an
+    embedded input out deletes its window annotation, which destroys the
+    widget while the screen still holds a reference to it."""
+    exists = getattr(widget, "winfo_exists", None)
+    if widget is None or exists is None:      # None, or a test's stand-in
+        return widget
+    try:
+        return widget if exists() else None
+    except tk.TclError:
+        return None
+
+
 def size(widget, cells):
     if widget is not None:
         widget.configure(width=max(4, cells))
 
 
 def value(widget, fallback=""):
-    if widget is None:
+    if alive(widget) is None:
         return fallback
     if isinstance(widget, tk.Text):
         return widget.get("1.0", "end-1c")

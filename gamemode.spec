@@ -59,7 +59,9 @@ datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 gui = Analysis(['game_mode_app.py'], binaries=binaries, datas=datas, hiddenimports=hiddenimports,
                noarchive=False, optimize=0)
 NO_GUI = ['customtkinter', 'tkinter', 'pystray', 'PIL']
-cli = Analysis(['gamemode_cli.py'], excludes=NO_GUI, noarchive=False, optimize=0)
+# --status with no app running names the journaled changes through the registry too.
+cli = Analysis(['gamemode_cli.py'], hiddenimports=collect_submodules('gamemode.modules') + ['pynvml'],
+               excludes=NO_GUI, noarchive=False, optimize=0)
 # The restore tool loads modules through the registry (pkgutil), like the GUI.
 rst = Analysis(['gamemode_restore.py'], hiddenimports=collect_submodules('gamemode.modules') + ['pynvml'],
                excludes=NO_GUI, noarchive=False, optimize=0)

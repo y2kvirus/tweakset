@@ -35,6 +35,12 @@ def matches(name: str, svc_id: str, is_prefix: bool) -> bool:
     return name.startswith(svc_id) if is_prefix else name == svc_id
 
 
+def is_target(name) -> bool:
+    """A service this module may stop and start again."""
+    return (isinstance(name, str) and not safety.blocked_reason(name)
+            and any(matches(name, svc_id, is_prefix) for _, svc_id, _, is_prefix in TARGETS))
+
+
 def service_names() -> list:
     try:
         return [s.name() for s in psutil.win_service_iter()]
@@ -112,6 +118,11 @@ class PauseServices(Module):
 
     def revert(self, entry, ctx):
         name = entry["prior_value"]["service"]
+        # journal.json is in a folder any of the user's programs can write, and
+        # this runs as admin: only ever start a service this module pauses.
+        if not is_target(name):
+            ctx.log(f"  Refused to start {name!r}: not a service Tweakset pauses" + SKIP)
+            return True
         if ctx.dry_run:
             ctx.log(f"  [dry run] would start {name}" + WOULD)
             if ctx.changes is not None:

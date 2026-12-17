@@ -155,8 +155,10 @@ def is_exempt(name: str) -> bool:
 
 
 def is_trim_exempt(name: str) -> bool:
-    return bool(TRIM_EXEMPT_PATTERN.match(name or "")) or \
-        proc.normalize_proc_name(name) in _extras["trim_exempt"]
+    # Also without ".exe": "lms$" has to match LM Studio's lms.exe (rule 10).
+    base = proc.normalize_proc_name(name)
+    return bool(TRIM_EXEMPT_PATTERN.match(name or "") or TRIM_EXEMPT_PATTERN.match(base)) or \
+        base in _extras["trim_exempt"]
 
 
 def is_game_path(path) -> bool:
@@ -213,10 +215,14 @@ def sanitize_module_sections(modules_cfg: dict) -> list:
             elif key == "custom" and isinstance(value, list):
                 kept = []
                 for target in value:
-                    names = target.get("names", []) if isinstance(target, dict) else []
-                    why = next((blocked_reason(n) for n in names if blocked_reason(n)), None)
+                    names = target.get("names", []) if isinstance(target, dict) else None
+                    if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+                        why = "not a list of program names"
+                    else:
+                        why = next((blocked_reason(n) for n in names if blocked_reason(n)), None)
                     if why:
-                        rejected.append((module_id, target.get("label", names), why))
+                        label = target.get("label", names) if isinstance(target, dict) else target
+                        rejected.append((module_id, label, why))
                     else:
                         kept.append(target)
                 section[key] = kept

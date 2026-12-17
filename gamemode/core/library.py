@@ -213,14 +213,24 @@ def scan_steam(root=None, notes=None) -> list:
             if notes is not None:
                 notes.append(f"Steam library {lib} isn't available (drive missing?)")
             continue
-        for name in sorted(os.listdir(apps)):
+        try:
+            listing = sorted(os.listdir(apps))
+        except OSError:
+            if notes is not None:
+                notes.append(f"Steam library {lib} isn't readable")
+            continue
+        for name in listing:
             if not re.fullmatch(r"appmanifest_\d+\.acf", name):
                 continue
             try:
                 state = parse_vdf(_read_text(os.path.join(apps, name))).get("AppState", {})
             except OSError:
                 continue
+            if not isinstance(state, dict):   # one damaged manifest mustn't drop every Steam game
+                continue
             appid, installdir = state.get("appid", ""), state.get("installdir", "")
+            if not isinstance(installdir, str):
+                continue
             folder = os.path.join(apps, "common", installdir)
             if appid in STEAM_SKIP_IDS or not installdir or not os.path.isdir(folder):
                 continue
@@ -243,14 +253,21 @@ def scan_epic(manifests=None) -> list:
             item = json.loads(_read_text(os.path.join(manifests, name)))
         except (OSError, ValueError):
             continue
+        if not isinstance(item, dict):        # one damaged manifest mustn't drop every Epic game
+            continue
         folder = item.get("InstallLocation", "")
-        cats = [str(c).lower() for c in item.get("AppCategories", [])]
+        if not isinstance(folder, str):
+            continue
+        cats = item.get("AppCategories")
+        cats = [str(c).lower() for c in cats] if isinstance(cats, list) else []
         if not folder or not os.path.isdir(folder) or item.get("bIsIncompleteInstall"):
             continue
         if cats and "games" not in cats:
             continue  # engines, plugins
         launch = item.get("LaunchExecutable") or ""
-        games.append(_game(item.get("DisplayName") or os.path.basename(folder), "Epic", folder,
+        launch = launch if isinstance(launch, str) else ""
+        title = item.get("DisplayName")
+        games.append(_game(title if isinstance(title, str) and title else os.path.basename(folder), "Epic", folder,
                            [launch] if launch else []))
     return games
 
@@ -361,7 +378,13 @@ def xbox_roots() -> list:
 def scan_xbox(roots=None, notes=None) -> list:
     games = []
     for root in (xbox_roots() if roots is None else roots):
-        for name in sorted(os.listdir(root)):
+        try:
+            listing = sorted(os.listdir(root))
+        except OSError:
+            if notes is not None:
+                notes.append(f"Xbox: {root} isn't readable")
+            continue
+        for name in listing:
             config = os.path.join(root, name, "Content", "MicrosoftGame.config")
             if not os.path.isfile(config):
                 continue

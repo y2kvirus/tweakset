@@ -266,6 +266,9 @@ def _settings(raw, notes):
         clean = {}
         for sub, v in value.items():
             if sub in allowed and sub in APP_DEFAULTS[key]:
+                if isinstance(APP_DEFAULTS[key][sub], dict) and not isinstance(v, dict):
+                    notes.append(f"machine pack: settings.{key}.{sub} must be an object; ignored")
+                    continue
                 clean[sub] = copy.deepcopy(v)
             else:
                 notes.append(f"machine pack: settings.{key}.{sub} ignored")

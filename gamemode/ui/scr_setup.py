@@ -205,7 +205,7 @@ class SetupScreen(Screen):
                                          hot=True),
                                 term.key("", "Finish", term.Act(self.finish)), back], cols, gap=3)
             lines += [term.blank(), term.head("GLOBAL HOTKEY")]
-            if self.hotkey_field is None:
+            if inputs.alive(self.hotkey_field) is None:   # left out of an earlier step's render
                 self.hotkey_field = inputs.entry(self.app, self.app.cfg.get("hotkey", ""))
             w = self.hotkey_field
             lines.append([seg("  ")] + term.key("", "Hotkey", term.Act(lambda: inputs.focus(w))))

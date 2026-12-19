@@ -31,7 +31,7 @@ These changes last for one session. Tweakset reverts them when you turn it off:
 - Switches to a faster power plan
 - Trims the memory of idle background apps
 - Turns off Xbox Game Bar popups and capture, visual effects, and Enhance Pointer Precision
-- Turns off every display except the main one, if a profile includes **Main display only**
+- Turns off every display except the main one, for a profile you mark **Aggressive** that includes **Main display only**
 - Flushes the DNS cache and logs checks such as free space, VRAM, and the GPU link
 
 These changes stay until you undo them on the **System** screen: power plan settings (USB selective suspend and core parking), global timer resolution, and Ethernet power saving.
@@ -42,7 +42,7 @@ Before you start, **Ready?** checks your PC and **Preview** lists every change T
 
 - Never touches a running game's process. Tweakset only reads process names. While a game with kernel anti-cheat runs, it also skips memory trimming.
 - Never closes or changes anti-cheat, antivirus, or security software, VPNs, accessibility tools, or core Windows processes.
-- Never closes a password manager unless you turn on **Close password managers** in a profile and add the app to it. That switch does nothing for a protected game or while kernel anti-cheat runs.
+- Never closes a password manager unless you mark a profile **Aggressive** and add the app to it. **Aggressive** does nothing for a protected game or while kernel anti-cheat runs.
 - Never changes process priority, CPU affinity, or power throttling for any app.
 - Never installs drivers, injects code into other programs, or shows an overlay.
 - Never changes Defender, firewall, or VPN settings.

@@ -51,6 +51,14 @@ def collect(profile, slug, name, description, plan, modules, pending, match, ant
     return out
 
 
+def lifted_targets(profile) -> list:
+    """Labels of the profile's close targets that only an aggressive profile
+    may keep (password managers): saving without Aggressive would drop them."""
+    custom = (profile.get("params") or {}).get("close_apps", {}).get("custom") or []
+    return [t.get("label", "?") for t in custom if isinstance(t, dict)
+            and any(safety.blocked_reason(n) in safety.OVERRIDABLE for n in t.get("names") or [])]
+
+
 class ProfileScreen(Screen):
     name, title = "profile", "EDIT PROFILE"
 
@@ -94,6 +102,8 @@ class ProfileScreen(Screen):
 
     def _toggle(self, attr):
         setattr(self, attr, not getattr(self, attr))
+        if attr == "anticheat" and self.anticheat:
+            self.aggressive = False      # the two never go together
         self.app.redraw()
 
     def _toggle_module(self, mid):
@@ -115,8 +125,14 @@ class ProfileScreen(Screen):
             self.app.redraw()
             return
         profile.pop("aggressive", None)
-        if self.aggressive:
+        if self.aggressive and not self.anticheat:
             profile["aggressive"] = True
+        else:
+            kept = lifted_targets(profile)
+            if kept:
+                self.error = f"Remove {', '.join(kept)} on [3] Discover first, or keep Aggressive on."
+                self.app.redraw()
+                return
         err = self.app._save_profile(self.slug, profile)
         if err:
             self.error = err
@@ -187,9 +203,11 @@ class ProfileScreen(Screen):
         lines.append(option_row("Protected game", "on" if self.anticheat else "off",
                                 term.Act(lambda: self._toggle("anticheat")), cols, on=self.anticheat))
         lines.extend(note("Never touch these apps, whichever profile is active.", cols))
-        lines.append(option_row("Close password managers", "on" if self.aggressive else "off",
-                                term.Act(lambda: self._toggle("aggressive")), cols, on=self.aggressive))
-        lines.extend(note("Lets this profile close a password manager you add from [3] Discover.", cols))
+        if not self.anticheat:
+            lines.append(option_row("Aggressive", "on" if self.aggressive else "off",
+                                    term.Act(lambda: self._toggle("aggressive")), cols, on=self.aggressive))
+            lines.extend(note("Can close password managers you add from [3] Discover and use Main display "
+                              "only. Off while a game service runs.", cols))
         lines.append(option_row("Activate automatically", "on" if self.auto else "off",
                                 term.Act(lambda: self._toggle("auto")), cols, on=self.auto))
         lines.extend(note("Activates without asking when a matched app starts.", cols))

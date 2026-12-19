@@ -157,7 +157,7 @@ def normalize(raw, rejected=None, base=False) -> dict:
     # anticheat runs (orchestrator.lifted_blocks).
     aggressive = bool(raw.get("aggressive", False))
     if aggressive and raw.get("anticheat"):
-        notes.append(f"{label}: \"aggressive\" ignored for this profile")
+        notes.append(f"{label}: Aggressive turned off")
         aggressive = False
     allow = safety.OVERRIDABLE if aggressive else frozenset()
     for mid, target, why in safety.sanitize_module_sections(clean_params, allow):

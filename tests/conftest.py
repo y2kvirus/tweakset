@@ -119,7 +119,8 @@ def sandbox(tmp_path, monkeypatch):
     monkeypatch.setattr(plan_settings, "_power_read", blocked_os)
     # No display layout to read or change (single_display): one display.
     from gamemode.modules import single_display
-    monkeypatch.setattr(single_display, "query", lambda: (b"\0" * single_display.PATH_SIZE, b""))
+    monkeypatch.setattr(single_display, "query", lambda *a: (b"\0" * single_display.PATH_SIZE, b""))
+    monkeypatch.setattr(single_display, "adapter_name", lambda luid: None)
     monkeypatch.setattr(single_display, "set_config", blocked)
     monkeypatch.setattr(single_display, "set_topology", blocked)
     return tmp_path

@@ -22,8 +22,8 @@ TARGETS = [
                                      "until the session ends", False),
     ("Compatibility Assistant", "PcaSvc", "Watches program launches for compatibility problems", False),
     ("Push Notifications", "WpnUserService_", "Per-user notification routing; notifications wait", True),
-    ("Windows Sandbox warm-up", "CmService", "Keeps a Windows Sandbox VM warm in RAM; Sandbox starts "
-                                             "slower until the session ends (off unless you turn it on)", False),
+    ("Windows Sandbox warm-up", "CmService", "Keeps a Windows Sandbox VM in RAM; Sandbox starts "
+                                             "slower until the session ends", False),
 ]
 # Items that start off (most PCs have a printer; few use Windows Sandbox).
 DEFAULT_OFF = {"Spooler", "CmService"}

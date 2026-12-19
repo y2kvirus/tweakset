@@ -6,25 +6,33 @@ from gamemode.core.module import SESSION, Context, reboot_notice
 from gamemode.core.logfmt import DONE, FAIL, SKIP
 
 
-def build_context(cfg, log, journal, changes=None, detected=None) -> Context:
-    """`detected`: anticheat.running()'s answer when the caller already has
-    it, so the SCM isn't read twice."""
+def build_context(cfg, log, journal, changes=None, allow_blocked=frozenset()) -> Context:
+    """`allow_blocked`: categories lifted for this session. Only activate and
+    the close checklist pass it (lifted_blocks); every other caller gets
+    none, so restore, Free RAM and the screens never read the service list
+    for it."""
     names = cfg.get("protected_executables", ())
     return Context(cfg=cfg, log=log, dry_run=bool(cfg.get("dry_run")),
                    protected_pids=safety.protected_pids(names=names),
                    protected_names=safety.normalize_names(names), journal=journal,
                    is_admin=elevation.is_admin(), changes=changes,
-                   allow_blocked=lifted_blocks(cfg, detected))
+                   allow_blocked=frozenset(allow_blocked))
 
 
-def lifted_blocks(cfg, detected=None) -> frozenset:
+_UNREAD = object()
+
+
+def lifted_blocks(cfg, scan=_UNREAD) -> frozenset:
     """Blocked categories this session may target: safety.OVERRIDABLE for an
     "aggressive" profile that isn't a protected-game profile while no kernel
-    anticheat runs; otherwise none."""
+    anticheat runs; otherwise none. `scan`: anticheat.scan()'s answer, read
+    here when not given. An unreadable service list (None) lifts nothing."""
     profile = cfg.get("profile") or {}
     if not profile.get("aggressive") or profile.get("anticheat"):
         return frozenset()
-    if anticheat.running() if detected is None else detected:
+    if scan is _UNREAD:
+        scan = anticheat.scan()
+    if scan is None or scan:
         return frozenset()
     return safety.OVERRIDABLE
 
@@ -56,8 +64,9 @@ def activate(cfg, log, journal=None, modules=None, changes=None, outcome=None):
     outcome = {} if outcome is None else outcome
     applied, failed_labels = outcome.setdefault("applied", []), outcome.setdefault("failed", [])
     journal = journal or Journal()
-    detected = anticheat.running()
-    ctx = build_context(cfg, log, journal, changes, detected)
+    scan = anticheat.scan()
+    detected = scan or []
+    ctx = build_context(cfg, log, journal, changes, lifted_blocks(cfg, scan))
     log("=== Activating Tweakset ===" + ("  (DRY RUN)" if ctx.dry_run else ""))
     candidates = registry.session_modules() if modules is None else modules
     _log_profile(cfg, log, registry.all_modules() if modules is None else modules)
@@ -65,7 +74,7 @@ def activate(cfg, log, journal=None, modules=None, changes=None, outcome=None):
     anticheat.describe(detected, log)
     protected_session = bool(profile.get("anticheat")) or bool(detected)
     if profile.get("aggressive") and not ctx.allow_blocked:
-        log("  Password managers stay open this session")
+        log("  Aggressive settings are off this session")
     try:
         late = running_matches(cfg)
     except OSError:
@@ -73,6 +82,9 @@ def activate(cfg, log, journal=None, modules=None, changes=None, outcome=None):
     if late:
         names = ", ".join(late)
         log(f"  Already running: {names}; left untouched.")
+    game_now = late[0] if late else None
+    if game_now is None and any(m.disruptive and m.is_enabled(cfg) for m in candidates):
+        game_now = safety.running_game()
     failed = 0
     # On before the first module journals anything: if the app dies part way,
     # what was journaled is offered as a restore at the next start.
@@ -84,8 +96,11 @@ def activate(cfg, log, journal=None, modules=None, changes=None, outcome=None):
         if protected_session and not m.anticheat_safe:
             log(f"  Skipped {m.label}" + SKIP)
             continue
-        if late and m.disruptive:
-            log(f"  Skipped {m.label}: briefly disrupts the machine and {late[0]} is already running" + SKIP)
+        if m.aggressive_only and not ctx.allow_blocked:
+            log(f"  Skipped {m.label}: only for an aggressive profile" + SKIP)
+            continue
+        if game_now and m.disruptive:
+            log(f"  Skipped {m.label}: briefly disrupts the machine and {game_now} is already running" + SKIP)
             continue
         if m.requires_admin and not ctx.is_admin and not ctx.dry_run:
             log(f"  Skipped {m.label}: needs Administrator" + SKIP)

@@ -660,7 +660,8 @@ def test_print_spooler_starts_off_and_says_what_pausing_costs():
     from gamemode.modules.pause_services import PauseServices
     items = {i.key: i for i in PauseServices().items()}
     assert items["Spooler"].default is False
-    assert all(i.default for k, i in items.items() if k != "Spooler")
+    assert all(i.default for k, i in items.items() if k not in ("Spooler", "CmService"))
+    assert items["CmService"].default is False
     assert "No physical printer" not in items["Spooler"].description
     for key in ("SysMain", "WSearch", "BITS"):
         assert "session" in items[key].description or "slower" in items[key].description

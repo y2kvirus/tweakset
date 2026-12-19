@@ -45,7 +45,7 @@ PLAN_CHOICES = ("ultimate", "high_performance", "balanced")
 _GUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 _ID_RE = re.compile(r"^[a-z0-9_]{1,40}$")
 KNOWN_KEYS = {"schema", "name", "description", "modules", "params", "power_plan",
-              "match_executables", "anticheat", "auto_activate", "frametimes"}
+              "match_executables", "anticheat", "auto_activate", "frametimes", "aggressive"}
 
 
 # Module ids dropped for good: stripped from old profiles once (with a banner
@@ -151,7 +151,16 @@ def normalize(raw, rejected=None, base=False) -> dict:
             clean_params[mid] = copy.deepcopy(section)
         else:
             notes.append(f"{label}: ignored params for {mid!r}")
-    for mid, target, why in safety.sanitize_module_sections(clean_params):
+    # "aggressive" (2026-12-17): a profile for a game with no anticheat may
+    # close the categories in safety.OVERRIDABLE (password managers). Never
+    # together with "anticheat"; activation also drops it while a kernel
+    # anticheat runs (orchestrator.lifted_blocks).
+    aggressive = bool(raw.get("aggressive", False))
+    if aggressive and raw.get("anticheat"):
+        notes.append(f"{label}: \"aggressive\" ignored for this profile")
+        aggressive = False
+    allow = safety.OVERRIDABLE if aggressive else frozenset()
+    for mid, target, why in safety.sanitize_module_sections(clean_params, allow):
         notes.append(f"{label}: {mid}: {target} ({why})")
     out["params"] = clean_params
 
@@ -180,6 +189,8 @@ def normalize(raw, rejected=None, base=False) -> dict:
     out["anticheat"] = bool(raw.get("anticheat", False))
     out["auto_activate"] = bool(raw.get("auto_activate", False))
     out["frametimes"] = bool(raw.get("frametimes", False))
+    if aggressive:
+        out["aggressive"] = True
     if out["frametimes"] and out["anticheat"]:
         notes.append(f"{label}: frametime recording turned off")
         out["frametimes"] = False
@@ -387,6 +398,7 @@ class ProfileStore:
             "power_plan": plan,
             "match_executables": list(own.get("match_executables", [])),
             "anticheat": bool(own.get("anticheat")),
+            "aggressive": bool(own.get("aggressive")) and not own.get("anticheat"),
             "auto_activate": bool(own.get("auto_activate")),
             # Phase 12: frametime capture has no UI any more; a profile's old
             # "frametimes" key is kept in its file but never starts one.
@@ -479,7 +491,9 @@ class ProfileStore:
     def add_close_target(self, slug, target: dict):
         """Add a Discover-picked close target to profile `slug`. Raises
         ProfileError if the executable is on the hard blocklist."""
-        why = next((safety.blocked_reason(n) for n in target.get("names", []) if safety.blocked_reason(n)), None)
+        allow = safety.OVERRIDABLE if self.resolve(slug).get("aggressive") else frozenset()
+        why = next((safety.blocked_reason(n, allow) for n in target.get("names", [])
+                    if safety.blocked_reason(n, allow)), None)
         if why:
             raise ProfileError(f"{target.get('label', '?')} can't be added: {why}")
         from gamemode.core import discover

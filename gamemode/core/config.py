@@ -414,7 +414,7 @@ def effective_config(settings, store) -> dict:
     cfg["modules"] = store.module_config(resolved)
     cfg["profile"] = {k: resolved[k] for k in ("id", "name", "modules", "power_plan",
                                                "match_executables", "anticheat", "auto_activate",
-                                               "frametimes")}
+                                               "frametimes", "aggressive")}
     cfg["protected_executables"] = store.protected_executables(slug)
     cfg["anticheat_executables"] = store.anticheat_executables()
     return cfg

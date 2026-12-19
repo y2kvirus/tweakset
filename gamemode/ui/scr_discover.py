@@ -77,6 +77,7 @@ class DiscoverScreen(Screen):
             lines.append([seg("  Reading running apps...", DIM)])
             return View(lines, keys, words=words)
         added = app.store.close_target_keys(app.cfg["active_profile"])
+        lifted = safety.OVERRIDABLE if app.cfg["profile"].get("aggressive") else frozenset()
         for c in self.rows[:SHOWN]:
             label = c.label + (" (suggested)" if c.suggested else "")
             if c.running:
@@ -88,7 +89,7 @@ class DiscoverScreen(Screen):
             if c.ai_server:
                 lines.append(base + [seg("can't add", ACTIVE)])
                 lines.append([seg("    " + term.cut(discover.AI_SERVER_HINT, cols - 6), DIM)])
-            elif c.blocked_reason:
+            elif c.blocked_reason and c.blocked_reason not in lifted:
                 lines.append(base + [seg("can't add", ACTIVE)])
                 lines.append([seg("    " + term.cut(c.blocked_reason, cols - 6), DIM)])
             elif c.key in added:

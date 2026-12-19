@@ -66,6 +66,7 @@ Journal entries carry the boot time and whether the change survives a reboot. At
 
 - Nothing opens a handle to a process before its name has cleared the exempt and game checks. Enumeration (`proc`, `sysinfo`, `perf`) is handle-free.
 - `safety.blocked_reason(name)` refuses anti-cheat, security and antivirus software, VPNs, password managers, accessibility tools, script hosts, core Windows processes and Tweakset itself. Every way to add a target (settings, profiles, Discover, the machine pack) goes through it; the registry refuses a module with a blocked item and the sanitizer strips blocked names.
+- One category can be lifted: a profile with `"aggressive": true` (the **Close password managers** switch in Edit profile) may close password managers (`safety.OVERRIDABLE`). `orchestrator.lifted_blocks` sets `Context.allow_blocked` only when the profile isn't a protected-game profile and no kernel anti-cheat runs; only `close_apps`, Discover's **Add to profile** and the profile sanitizer honor it. Trimming, the GPU screen's **Close** and every other category ignore it.
 - Processes under a game library folder (Steam, Xbox, Epic, EA, GOG, Riot, Ubisoft) are protected games by path.
 - The protection lists are a union of the built-in lists, the machine pack, the user's never-touch list and the games scan. A pack can widen them, never narrow them.
 - No priority, affinity, EcoQoS or MMCSS changes, anywhere. `registry` refuses a module id containing "priority" and `tests/test_phase4.py` fails on any such API.

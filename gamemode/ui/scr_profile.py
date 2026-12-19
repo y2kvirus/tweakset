@@ -74,6 +74,7 @@ class ProfileScreen(Screen):
                        "match": "\n".join(profile.get("match_executables", []))}
         self.anticheat = bool(profile.get("anticheat"))
         self.auto = bool(profile.get("auto_activate"))
+        self.aggressive = bool(profile.get("aggressive"))
 
     def on_hide(self):
         inputs.destroy(self.fields.values())
@@ -113,6 +114,9 @@ class ProfileScreen(Screen):
             self.error = str(e)
             self.app.redraw()
             return
+        profile.pop("aggressive", None)
+        if self.aggressive:
+            profile["aggressive"] = True
         err = self.app._save_profile(self.slug, profile)
         if err:
             self.error = err
@@ -183,6 +187,9 @@ class ProfileScreen(Screen):
         lines.append(option_row("Protected game", "on" if self.anticheat else "off",
                                 term.Act(lambda: self._toggle("anticheat")), cols, on=self.anticheat))
         lines.extend(note("Never touch these apps, whichever profile is active.", cols))
+        lines.append(option_row("Close password managers", "on" if self.aggressive else "off",
+                                term.Act(lambda: self._toggle("aggressive")), cols, on=self.aggressive))
+        lines.extend(note("Lets this profile close a password manager you add from [3] Discover.", cols))
         lines.append(option_row("Activate automatically", "on" if self.auto else "off",
                                 term.Act(lambda: self._toggle("auto")), cols, on=self.auto))
         lines.extend(note("Activates without asking when a matched app starts.", cols))

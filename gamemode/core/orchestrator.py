@@ -6,12 +6,27 @@ from gamemode.core.module import SESSION, Context, reboot_notice
 from gamemode.core.logfmt import DONE, FAIL, SKIP
 
 
-def build_context(cfg, log, journal, changes=None) -> Context:
+def build_context(cfg, log, journal, changes=None, detected=None) -> Context:
+    """`detected`: anticheat.running()'s answer when the caller already has
+    it, so the SCM isn't read twice."""
     names = cfg.get("protected_executables", ())
     return Context(cfg=cfg, log=log, dry_run=bool(cfg.get("dry_run")),
                    protected_pids=safety.protected_pids(names=names),
                    protected_names=safety.normalize_names(names), journal=journal,
-                   is_admin=elevation.is_admin(), changes=changes)
+                   is_admin=elevation.is_admin(), changes=changes,
+                   allow_blocked=lifted_blocks(cfg, detected))
+
+
+def lifted_blocks(cfg, detected=None) -> frozenset:
+    """Blocked categories this session may target: safety.OVERRIDABLE for an
+    "aggressive" profile that isn't a protected-game profile while no kernel
+    anticheat runs; otherwise none."""
+    profile = cfg.get("profile") or {}
+    if not profile.get("aggressive") or profile.get("anticheat"):
+        return frozenset()
+    if anticheat.running() if detected is None else detected:
+        return frozenset()
+    return safety.OVERRIDABLE
 
 
 def _module_map(modules):
@@ -41,14 +56,16 @@ def activate(cfg, log, journal=None, modules=None, changes=None, outcome=None):
     outcome = {} if outcome is None else outcome
     applied, failed_labels = outcome.setdefault("applied", []), outcome.setdefault("failed", [])
     journal = journal or Journal()
-    ctx = build_context(cfg, log, journal, changes)
+    detected = anticheat.running()
+    ctx = build_context(cfg, log, journal, changes, detected)
     log("=== Activating Tweakset ===" + ("  (DRY RUN)" if ctx.dry_run else ""))
     candidates = registry.session_modules() if modules is None else modules
     _log_profile(cfg, log, registry.all_modules() if modules is None else modules)
     profile = cfg.get("profile", {})
-    detected = anticheat.running()
     anticheat.describe(detected, log)
     protected_session = bool(profile.get("anticheat")) or bool(detected)
+    if profile.get("aggressive") and not ctx.allow_blocked:
+        log("  Password managers stay open this session")
     try:
         late = running_matches(cfg)
     except OSError:

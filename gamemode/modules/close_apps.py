@@ -63,7 +63,7 @@ CATALOG = [
                       r"%ProgramFiles%\Microsoft OneDrive\OneDrive.exe"]),
     _entry("Dropbox", "dropbox", ["Dropbox"],
            [r"%ProgramFiles(x86)%\Dropbox\Client\*", r"%ProgramFiles%\Dropbox\Client\*"]),
-    _entry("iCloud", "icloud", ["iCloudDrive", "iCloudServices", "iCloudPhotos"],
+    _entry("iCloud", "icloud", ["iCloudDrive", "iCloudServices", "iCloudPhotos", "iCloudHome"],
            [_WA + r"\AppleInc.iCloud_*\*", r"%ProgramFiles%\Common Files\Apple\Internet Services\*"]),
     _entry("MEGA", "megasync", ["MEGAsync"], [r"%LOCALAPPDATA%\MEGAsync\*"]),
     _entry("Box Drive", "boxdrive", ["Box"], [r"%ProgramFiles%\Box\Box\*"]),
@@ -175,7 +175,8 @@ class CloseApps(Module):
         for t in targets() + self.custom_targets(ctx):
             if not self.item_enabled(ctx.cfg, t.key):
                 continue
-            why = next((safety.blocked_reason(n) for n in t.names if safety.blocked_reason(n)), None)
+            why = next((safety.blocked_reason(n, ctx.allow_blocked) for n in t.names
+                        if safety.blocked_reason(n, ctx.allow_blocked)), None)
             if why:
                 if log_refusals:
                     ctx.log(f"  Refused {t.label}: {why}")

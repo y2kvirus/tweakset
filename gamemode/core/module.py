@@ -49,6 +49,9 @@ class Context:
     module: Optional["Module"] = None
     # Dry-run preview (Phase 10): a list collecting before/after rows, or None.
     changes: Optional[list] = None
+    # Blocked categories an aggressive profile lifts for this session
+    # (safety.OVERRIDABLE; orchestrator.build_context decides).
+    allow_blocked: frozenset = frozenset()
 
     def for_module(self, module: "Module") -> "Context":
         return dataclasses.replace(self, module=module)
@@ -60,7 +63,7 @@ class Context:
         never proc.snapshot() directly."""
         from gamemode.core import proc, safety
         return [p for p in proc.snapshot()
-                if p.pid not in self.protected_pids and not safety.untouchable(p.name)
+                if p.pid not in self.protected_pids and not safety.untouchable(p.name, self.allow_blocked)
                 and proc.normalize_proc_name(p.name) not in self.protected_names]
 
     def process_tree(self, roots) -> list:
@@ -73,7 +76,7 @@ class Context:
         names = {p.pid: p.name for p in infos}
         tree = [pid for pid in roots if pid in allowed]
         for pid in sysinfo.descendants(tree, infos):
-            if pid in allowed and not safety.blocked_reason(names.get(pid, "")):
+            if pid in allowed and not safety.blocked_reason(names.get(pid, ""), self.allow_blocked):
                 tree.append(pid)
         return tree
 

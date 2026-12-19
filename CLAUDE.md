@@ -24,7 +24,7 @@ Tweakset is a Windows tray app (Python 3.14, customtkinter, pystray, psutil, PyI
 
 1. Never open a handle to a running game's process beyond name and PID enumeration: no priority changes, working-set trims, memory or CPU queries, or suspend. Every module skips the PIDs of protected games.
 2. The exempt pattern in `core/safety.py` only ever grows. It covers anti-cheat, the EA launcher, Windows security, core Windows processes and Tweakset itself.
-3. No target list may contain anti-cheat or security software, Xbox input services, VPN clients or password managers. `safety.blocked_reason` is the gate for every way of adding a target.
+3. No target list may contain anti-cheat or security software, Xbox input services, VPN clients or password managers. `safety.blocked_reason` is the gate for every way of adding a target. One exception: a profile with `"aggressive": true` (the **Close password managers** switch) may close password managers (`safety.OVERRIDABLE`), never with `"anticheat"` and only while no kernel anti-cheat runs. It applies to closing only, never to trimming. Nothing else is overridable.
 4. No kernel drivers in this app (no WinRing0, RyzenAdj or LibreHardwareMonitor). Use NVML, WMI, performance counters, or Core Temp's shared memory when Core Temp runs.
 5. Global hotkeys use `RegisterHotKey` only, never a low-level keyboard hook.
 6. Never change Defender settings or scan schedules. Reading status is fine.

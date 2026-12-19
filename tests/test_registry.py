@@ -7,8 +7,8 @@ from gamemode.core.profiles import ProfileStore
 from gamemode.core.module import KINDS, RISK_TIERS, Module
 
 # Phase 6: the Windows UX modules are off by default (only Gaming lists them).
-UX_OFF = ["visual_effects", "game_bar", "pointer_precision"]
-EXPECTED = ["stop_ai_servers", "close_apps", "pause_services", "pause_updates", "flush_dns",
+UX_OFF = ["visual_effects", "game_bar", "pointer_precision", "single_display"]
+EXPECTED = ["single_display", "stop_ai_servers", "close_apps", "pause_services", "pause_updates", "flush_dns",
             "session_checks", "power_plan", "trim_ram", "visual_effects", "game_bar",
             "pointer_precision", "vram_check"]  # Phase 6
 DEFAULT_ON = [m for m in EXPECTED if m not in UX_OFF]

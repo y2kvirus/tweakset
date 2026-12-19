@@ -144,9 +144,9 @@ def test_activate_and_restore_report_failures(monkeypatch, logs):
     assert orchestrator.restore(_cfg(()), logs.append, j, modules=[stuck]) == {"failed": 1}
 
 
-def test_no_installed_module_is_disruptive_yet():
+def test_only_the_display_switch_is_disruptive():
     from gamemode.core import registry
-    assert [m.id for m in registry.all_modules() if m.disruptive] == []
+    assert [m.id for m in registry.all_modules() if m.disruptive] == ["single_display"]
 
 
 # -- profiles: auto_activate, match lists from the library ---------------------------------

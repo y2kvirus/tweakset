@@ -79,13 +79,19 @@ def _services() -> list:
     return active_service_names()
 
 
-def running() -> list:
-    """Kernel anticheat drivers/services running now, e.g. ['vgk', 'vgc'].
-    [] when none run or the list can't be read."""
+def scan():
+    """Kernel anticheat drivers/services running now, e.g. ['vgk', 'vgc'];
+    None when the list can't be read. Callers that lift a protection treat
+    None as "maybe running" (fail closed)."""
     try:
         return sorted({n for n in _services() if n and _PATTERN.match(n)}, key=str.lower)
     except Exception:
-        return []
+        return None
+
+
+def running() -> list:
+    """Like scan(), but [] when the list can't be read."""
+    return scan() or []
 
 
 def always_on(names) -> bool:

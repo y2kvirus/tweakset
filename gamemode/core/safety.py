@@ -76,6 +76,12 @@ BLOCKED_TARGETS = [
 ]
 _BLOCKED = [(re.compile(rf"^(?:{p})", re.IGNORECASE), why) for p, why in BLOCKED_TARGETS]
 
+# Categories an "aggressive" profile may lift (2026-12-17): only for a
+# profile that isn't a protected-game profile, and only while no kernel
+# anticheat runs (orchestrator.build_context). Every other category stays
+# blocked in every profile.
+OVERRIDABLE = frozenset({"password manager"})
+
 # Folders games install into (R2): a running process under one is a game,
 # protected by name and path alone even when no profile lists it.
 GAME_PATH_MARKERS = (
@@ -131,11 +137,15 @@ def set_library(names=(), install_dirs=()) -> None:
     _library["dirs"] = tuple(os.path.normcase(d).rstrip("\\") + "\\" for d in install_dirs if d)
 
 
-def blocked_reason(name: str):
-    """Why `name` may never be targeted, or None if it's allowed."""
+def blocked_reason(name: str, allow=frozenset()):
+    """Why `name` may never be targeted, or None if it's allowed. `allow`:
+    categories lifted for this session (a subset of OVERRIDABLE)."""
+    allow = frozenset(allow) & OVERRIDABLE
     base = proc.normalize_proc_name(os.path.basename(name or "").strip())
     for pattern, why in _BLOCKED:
         if pattern.match(base):
+            if why in allow:
+                continue
             return why
     if base in _extras["protected"] or base in _library["names"]:
         return "a game"
@@ -171,9 +181,9 @@ def is_game_path(path) -> bool:
     return any(m in p for m in GAME_PATH_MARKERS) or any(p.startswith(d) for d in _library["dirs"])
 
 
-def untouchable(name: str) -> bool:
+def untouchable(name: str, allow=frozenset()) -> bool:
     """Exempt or blocked: no module acts on a process with this name."""
-    return is_exempt(name) or blocked_reason(name) is not None
+    return is_exempt(name) or blocked_reason(name, allow) is not None
 
 
 def protected_pids(processes=None, names=(), path_of=None) -> frozenset:
@@ -196,19 +206,39 @@ def protected_pids(processes=None, names=(), path_of=None) -> frozenset:
     return frozenset(pids)
 
 
-def sanitize_module_sections(modules_cfg: dict) -> list:
+def running_game(processes=None, path_of=None):
+    """Name of a running game found by name (pack, games scan) or by its
+    library folder, or None. Handle-free: names and image paths only."""
+    path_of = path_of or proc.image_path
+    for pid, name in (proc.snapshot() if processes is None else processes):
+        if is_exempt(name):
+            continue
+        if is_protected_game(name):
+            return name
+        try:
+            if is_game_path(path_of(pid)):
+                return name
+        except Exception:
+            continue
+    return None
+
+
+def sanitize_module_sections(modules_cfg: dict, allow=frozenset()) -> list:
     """Remove blocked names from every module section, in place.
 
     Checks keys of "items" dicts and strings in any list. Returns
-    [(module_id, name, reason)] for each rejection."""
+    [(module_id, name, reason)] for each rejection. `allow`: categories an
+    aggressive profile keeps in its close_apps section (see OVERRIDABLE);
+    every other section ignores it."""
     rejected = []
     for module_id, section in (modules_cfg or {}).items():
         if not isinstance(section, dict):
             continue
+        lifted = allow if module_id == "close_apps" else frozenset()
         for key, value in list(section.items()):
             if key == "items" and isinstance(value, dict):
                 for name in list(value):
-                    why = blocked_reason(name)
+                    why = blocked_reason(name, lifted)
                     if why:
                         del value[name]
                         rejected.append((module_id, name, why))
@@ -219,7 +249,7 @@ def sanitize_module_sections(modules_cfg: dict) -> list:
                     if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
                         why = "not a list of program names"
                     else:
-                        why = next((blocked_reason(n) for n in names if blocked_reason(n)), None)
+                        why = next((blocked_reason(n, lifted) for n in names if blocked_reason(n, lifted)), None)
                     if why:
                         label = target.get("label", names) if isinstance(target, dict) else target
                         rejected.append((module_id, label, why))
@@ -229,7 +259,7 @@ def sanitize_module_sections(modules_cfg: dict) -> list:
             elif isinstance(value, list):
                 kept = []
                 for name in value:
-                    why = blocked_reason(name) if isinstance(name, str) else None
+                    why = blocked_reason(name, lifted) if isinstance(name, str) else None
                     if why:
                         rejected.append((module_id, name, why))
                     else:

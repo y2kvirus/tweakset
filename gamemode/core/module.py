@@ -49,6 +49,10 @@ class Context:
     module: Optional["Module"] = None
     # Dry-run preview (Phase 10): a list collecting before/after rows, or None.
     changes: Optional[list] = None
+    # Blocked categories an aggressive profile lifts for this session
+    # (safety.OVERRIDABLE; orchestrator.lifted_blocks decides). Only activate
+    # and the close checklist set it.
+    allow_blocked: frozenset = frozenset()
 
     def for_module(self, module: "Module") -> "Context":
         return dataclasses.replace(self, module=module)
@@ -60,21 +64,28 @@ class Context:
         never proc.snapshot() directly."""
         from gamemode.core import proc, safety
         return [p for p in proc.snapshot()
-                if p.pid not in self.protected_pids and not safety.untouchable(p.name)
+                if p.pid not in self.protected_pids and not safety.untouchable(p.name, self.allow_blocked)
                 and proc.normalize_proc_name(p.name) not in self.protected_names]
 
     def process_tree(self, roots) -> list:
         """`roots` plus every descendant process, e.g. Claude Desktop's main
         process and its Electron helpers. Descendants that are protected,
-        exempt, or on the blocklist are left out."""
+        exempt, or on the blocklist are left out. A lifted category
+        (allow_blocked) reaches only the tree of a root in that category, so
+        closing another app never takes a password manager with it."""
         from gamemode.core import safety, sysinfo
         allowed = {p.pid for p in self.processes()}
         infos = sysinfo.processes()
         names = {p.pid: p.name for p in infos}
         tree = [pid for pid in roots if pid in allowed]
-        for pid in sysinfo.descendants(tree, infos):
-            if pid in allowed and not safety.blocked_reason(names.get(pid, "")):
-                tree.append(pid)
+        seen = set(tree)
+        for root in list(tree):
+            own = safety.blocked_reason(names.get(root, ""))
+            lift = self.allow_blocked if own in self.allow_blocked else frozenset()
+            for pid in sysinfo.descendants([root], infos):
+                if pid not in seen and pid in allowed and not safety.blocked_reason(names.get(pid, ""), lift):
+                    seen.add(pid)
+                    tree.append(pid)
         return tree
 
     def preview(self, what: str, before: str, after: str) -> None:
@@ -119,8 +130,11 @@ class Module:
     # True for modules that briefly disrupt the whole machine (a standby-list
     # purge stalls memory, a network adapter reset drops connections). Skipped,
     # with a log line, when a matched game or workload app is already running,
-    # i.e. on late (auto-)activation. No installed module sets it yet.
+    # i.e. on late (auto-)activation, or when a game runs from a library folder.
     disruptive: bool = False
+    # Runs only for an aggressive profile while nothing blocks the override
+    # (no kernel anticheat, service list readable). Skipped otherwise.
+    aggressive_only: bool = False
     # Whether the changes this module journals outlive a reboot (registry, power
     # plan) or are reset by one (stopped services, closed processes).
     survives_reboot: bool = False

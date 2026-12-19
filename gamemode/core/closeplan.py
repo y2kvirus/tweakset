@@ -34,7 +34,10 @@ def apps_to_close(cfg, modules=None, ctx=None) -> list:
         return []
     if (cfg.get("profile") or {}).get("anticheat") and not m.anticheat_safe:
         return []
-    ctx = ctx or orchestrator.build_context(cfg, lambda _msg: None, None)
+    # An aggressive profile's password managers are listed only when
+    # activation would close them (one service-list read, aggressive only).
+    ctx = ctx or orchestrator.build_context(cfg, lambda _msg: None, None,
+                                            allow_blocked=orchestrator.lifted_blocks(cfg))
     return m.running_targets(ctx)
 
 

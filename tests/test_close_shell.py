@@ -262,6 +262,26 @@ def test_opens_when_a_game_service_starts_while_closed(pc, keeper, monkeypatch):
     assert pc.taskbar                           # stays open for the rest of the game
 
 
+def test_one_failed_read_of_the_service_list_changes_nothing(pc, keeper, monkeypatch):
+    fails = [0]
+
+    def read():
+        fails[0] -= 1
+        if fails[0] >= 0:
+            raise OSError(5, "access denied")
+        return []
+    monkeypatch.setattr(anticheat, "_services", read)
+    pc.run("mygame.exe")
+    after(pc, keeper, 45)
+    for _ in range(3):                          # not in a row
+        fails[0] = close_shell.MAX_UNREAD - 1
+        after(pc, keeper, 15)
+    assert pc.opened == 0 and keeper.closed
+    fails[0] = close_shell.MAX_UNREAD
+    after(pc, keeper, 15)
+    assert pc.taskbar and not keeper.closed
+
+
 def test_a_failed_close_is_reported_once(pc, keeper, logs):
     pc.end_works = False
     pc.run("mygame.exe")

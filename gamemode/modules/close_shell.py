@@ -53,6 +53,7 @@ EXIT_GRACE_S = 10       # a game that restarts itself keeps the shell closed
 HELPER_RETRY_S = 60     # how often Start, search and the like are closed again
 MAX_RETURNS = 5         # then Explorer is left open for the rest of the game
 OPEN_WAIT_S = 15
+MAX_UNREAD = 3
 OPEN_RETRY_S = 60
 MAX_OPENS = 5           # failed tries after one game; restore and quit still try
 
@@ -212,6 +213,7 @@ class Keeper:
         self._last_close = None
         self._leave_open = False    # for the rest of this game
         self._waiting_copy = False
+        self._unread = 0            # polls in a row that couldn't read the service list
         self._opens = 0             # failed tries to open Explorer
         self._next_open = None
 
@@ -243,9 +245,10 @@ class Keeper:
                 self._seen = now
             if now - self._seen < START_DELAY_S:
                 return
-            if self._may_close():
+            allowed = self._may_close()
+            if allowed:
                 self._close(processes, now)
-            elif self.closed:
+            elif allowed is False and self.closed:
                 self._open(now)
             return
         if self._seen is not None:
@@ -257,12 +260,17 @@ class Keeper:
         if self.closed:
             self._open(now)
 
-    def _may_close(self) -> bool:
+    def _may_close(self):
         """Checked at every poll, closed or not: a game with kernel anticheat
-        may start at any time. An unreadable service list counts as one."""
+        may start at any time. An unreadable service list counts as one after
+        MAX_UNREAD polls in a row; until then None: close and open nothing."""
         if self._leave_open or _turned_off(self.profile_id):
             return False
-        if anticheat.scan() != [] or not safety.shell_closable("explorer"):
+        found = anticheat.scan()
+        self._unread = self._unread + 1 if found is None else 0
+        if 0 < self._unread < MAX_UNREAD:
+            return None
+        if found != [] or not safety.shell_closable("explorer"):
             self._leave_open = True
             self.log("  Leaving Explorer open" + SKIP)
             return False

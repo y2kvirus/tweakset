@@ -123,6 +123,13 @@ def sandbox(tmp_path, monkeypatch):
     monkeypatch.setattr(single_display, "adapter_name", lambda luid: None)
     monkeypatch.setattr(single_display, "set_config", blocked)
     monkeypatch.setattr(single_display, "set_topology", blocked)
+    # The shell can't be closed, and no Keeper thread outlives a test.
+    from gamemode.modules import close_shell
+    monkeypatch.setattr(close_shell, "end_process", blocked)
+    monkeypatch.setattr(close_shell, "copying_files", lambda: False)
+    monkeypatch.setattr(close_shell, "_session_id", lambda pid: 1)
+    monkeypatch.setattr(close_shell.Keeper, "start", lambda self: None)
+    monkeypatch.setattr(close_shell, "_keeper", None)
     return tmp_path
 
 

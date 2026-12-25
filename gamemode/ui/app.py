@@ -28,6 +28,7 @@ from gamemode.core.profiles import BASE, ProfileError
 from gamemode.core.elevation import ensure_admin, is_admin
 from gamemode.core.journal import Journal
 from gamemode.core.paths import APP_NAME, ICON_ICO, ICON_PNG
+from gamemode.modules import close_shell
 from gamemode.ui import term, winresize
 from gamemode.ui.msgline import Choice
 from gamemode.ui.poller import Poller
@@ -1317,6 +1318,10 @@ class App(Shell, ctk.CTk):
 
     def _exit_now(self):
         # The pystray thread isn't daemonic; os._exit is the only reliable exit.
+        try:
+            close_shell.on_quit(self._append_log)
+        except Exception:
+            pass
         try:
             self.poller.stop()
         except Exception:

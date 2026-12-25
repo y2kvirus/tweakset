@@ -19,7 +19,8 @@ class Pc:
     def __init__(self, monkeypatch):
         self.now, self.pid = 0.0, 100
         self.procs, self.ended, self.opened = {}, [], 0
-        self.open_works = True
+        self.open_works = self.end_works = True
+        self.taskbar = True
         for name in ("explorer.exe", "SearchHost.exe", "TextInputHost.exe", "dwm.exe"):
             self.run(name)
         monkeypatch.setenv("SystemRoot", WIN)
@@ -27,6 +28,7 @@ class Pc:
         monkeypatch.setattr(proc, "image_path", self.path)
         monkeypatch.setattr(close_shell, "end_process", self.end)
         monkeypatch.setattr(close_shell, "start_explorer", self.open)
+        monkeypatch.setattr(close_shell, "taskbar_open", lambda: self.taskbar)
         monkeypatch.setattr(close_shell.time, "sleep", lambda s: None)
 
     def path(self, pid):
@@ -40,15 +42,23 @@ class Pc:
 
     def quit(self, name):
         self.procs = {p: n for p, n in self.procs.items() if n != name}
+        self.taskbar = self.taskbar and "explorer.exe" in self.procs.values()
 
     def end(self, pid):
+        if not self.end_works:
+            return False
         self.ended.append(self.procs.pop(pid))
+        self.taskbar = self.taskbar and "explorer.exe" in self.procs.values()
         return True
 
     def open(self):
         self.opened += 1
         if self.open_works:
-            self.run("explorer.exe")
+            self.come_back()
+
+    def come_back(self):
+        self.taskbar = True
+        return self.run("explorer.exe")
 
     def names(self):
         return set(self.procs.values())
@@ -136,7 +146,7 @@ def test_closes_again_then_gives_up(pc, keeper, logs):
     after(pc, keeper, 45)
     for _ in range(20):
         if "explorer.exe" not in pc.names():
-            pc.run("explorer.exe")
+            pc.come_back()
         after(pc, keeper, 3)
     assert pc.ended.count("explorer.exe") == close_shell.MAX_RETURNS + 1
     assert "explorer.exe" in pc.names()
@@ -189,8 +199,96 @@ def test_tries_again_when_explorer_does_not_open(pc, keeper, logs):
     after(pc, keeper, 15)
     assert keeper.closed and pc.opened >= 1
     pc.open_works = True
-    after(pc, keeper, 30)
+    after(pc, keeper, close_shell.OPEN_RETRY_S + 3)
     assert not keeper.closed and "explorer.exe" in pc.names()
+    assert keeper._opens == 0
+
+
+def test_stops_trying_after_a_while(pc, keeper):
+    pc.run("mygame.exe")
+    after(pc, keeper, 45)
+    pc.quit("mygame.exe")
+    pc.open_works = False
+    after(pc, keeper, 1200)
+    assert pc.opened == close_shell.MAX_OPENS and keeper.closed   # restore and quit still try
+
+
+def test_a_folder_window_is_not_the_taskbar(pc, keeper):
+    pc.run("mygame.exe")
+    after(pc, keeper, 45)
+    pc.quit("mygame.exe")
+    pc.run("explorer.exe")                      # no taskbar with it
+    after(pc, keeper, 15)
+    assert pc.opened == 1 and pc.taskbar
+
+
+def test_giving_up_on_folder_windows_brings_the_taskbar_back(pc, keeper):
+    pc.run("mygame.exe")
+    after(pc, keeper, 45)
+    for _ in range(20):
+        if "explorer.exe" not in pc.names():
+            pc.run("explorer.exe")
+        after(pc, keeper, 3)
+    assert pc.opened == 1 and pc.taskbar and not keeper.closed
+
+
+def test_never_touch_added_while_closed_opens_it_once(pc, keeper):
+    pc.run("mygame.exe")
+    after(pc, keeper, 45)
+    safety.set_extras(never_touch=["explorer.exe"])
+    try:
+        after(pc, keeper, 300)
+        assert pc.opened == 1 and not keeper.closed
+        pc.quit("mygame.exe")
+        after(pc, keeper, 300)
+        assert pc.opened == 1
+    finally:
+        safety.set_extras()
+
+
+def test_opens_when_a_game_service_starts_while_closed(pc, keeper, monkeypatch):
+    pc.run("mygame.exe")
+    after(pc, keeper, 45)
+    assert not pc.taskbar and not close_shell.shell_pids()
+    monkeypatch.setattr(anticheat, "_services", lambda: ["EAAntiCheat"])
+    pc.open_works = False
+    keeper.step()
+    assert pc.opened == 1 and keeper.closed
+    pc.open_works = True                        # a failed try is repeated during the game
+    after(pc, keeper, close_shell.OPEN_RETRY_S + 3)
+    assert pc.taskbar and not keeper.closed and "mygame.exe" in pc.names()
+    monkeypatch.setattr(anticheat, "_services", lambda: [])
+    after(pc, keeper, 60)
+    assert pc.taskbar                           # stays open for the rest of the game
+
+
+def test_a_failed_close_is_reported_once(pc, keeper, logs):
+    pc.end_works = False
+    pc.run("mygame.exe")
+    after(pc, keeper, 120)
+    assert sum("didn't close" in line for line in logs) == 1
+    assert not any("keeps opening" in line or "Closed Explorer" in line for line in logs)
+    assert not keeper.closed and pc.opened == 0
+
+
+@pytest.mark.parametrize("change", ["dry_run", "aggressive", "anticheat", "module", "other"])
+def test_changes_made_during_the_session_count(pc, keeper, monkeypatch, change):
+    cfg = _cfg()
+    cfg["profile"]["id"] = keeper.profile_id = "heavy-game"
+    monkeypatch.setattr(close_shell, "_live_cfg", lambda: cfg)
+    pc.run("mygame.exe")
+    after(pc, keeper, 45)
+    assert not pc.taskbar
+    if change == "dry_run":
+        cfg["dry_run"] = True
+    elif change == "module":
+        cfg["modules"]["close_shell"]["enabled"] = False
+    elif change == "other":                     # another profile: applies next activation
+        cfg["profile"] = {"id": "default", "aggressive": False}
+    else:
+        cfg["profile"][change] = change == "anticheat"
+    after(pc, keeper, 60)
+    assert pc.taskbar == (change != "other")
 
 
 # -- activate and restore --------------------------------------------------------------
@@ -233,11 +331,36 @@ def test_restore_without_a_keeper_opens_explorer(pc, logs):
     assert pc.opened == 1 and j.session_entries == []
 
 
-@pytest.mark.parametrize("cfg", [_cfg(aggressive=False), _cfg(games=()), _cfg(dry_run=True)])
+@pytest.mark.parametrize("cfg", [_cfg(aggressive=False), _cfg(games=()), _cfg(dry_run=True),
+                                 _cfg(games=("ollama.exe", "llama-server.exe"))])
 def test_no_keeper_when_it_should_not_run(pc, logs, cfg):
     j = Journal()
     orchestrator.activate(cfg, logs.append, j, modules=[CloseShell()])
     assert close_shell._keeper is None and pc.ended == [] and j.session_entries == []
+
+
+def test_a_local_ai_server_is_not_the_game(pc, logs):
+    assert CloseShell().games(_cfg(games=("ollama.exe", "mygame.exe"))) == ["mygame.exe"]
+
+
+def test_never_touch_explorer_skips_it(pc, logs):
+    safety.set_extras(never_touch=["explorer.exe"])
+    try:
+        orchestrator.activate(_cfg(), logs.append, Journal(), modules=[CloseShell()])
+    finally:
+        safety.set_extras()
+    assert close_shell._keeper is None
+
+
+def test_quitting_after_a_failed_restore_opens_explorer(pc, logs):
+    j, m = Journal(), CloseShell()
+    orchestrator.activate(_cfg(), logs.append, j, modules=[m])
+    pc.quit("explorer.exe")
+    pc.open_works = False
+    orchestrator.restore(_cfg(), logs.append, j, modules=[m])
+    pc.open_works = True
+    close_shell.on_quit(logs.append, bool(j.session_entries))
+    assert pc.taskbar
 
 
 def test_dry_run_previews(pc, logs):

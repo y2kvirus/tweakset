@@ -99,6 +99,7 @@ class App(Shell, ctk.CTk):
         self.probes = {}
         self.tray_icon = None
         self.watcher = watcher.Watcher()
+        close_shell.follow(lambda: self.cfg)
         self.hotkey = None
         self._watch_error = None
         self._recovery_kind = None
@@ -1319,7 +1320,8 @@ class App(Shell, ctk.CTk):
     def _exit_now(self):
         # The pystray thread isn't daemonic; os._exit is the only reliable exit.
         try:
-            close_shell.on_quit(self._append_log)
+            close_shell.on_quit(self._append_log, any(e.get("module_id") == close_shell.CloseShell.id
+                                                      for e in self.journal.session_entries))
         except Exception:
             pass
         try:

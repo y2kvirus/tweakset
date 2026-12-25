@@ -15,7 +15,12 @@ nothing. It starts a Keeper, a thread that polls process names and
 - closes it again if Windows brings it back (at most MAX_RETURNS times),
 - opens Explorer again EXIT_GRACE_S after the last of those apps is gone.
   This doesn't depend on the watcher setting: without a taskbar or a tray
-  icon the user would have no way back but the hotkey.
+  icon the user would have no way back but the hotkey,
+- opens it mid-game when closing it is no longer allowed: kernel anticheat
+  started, or the user turned this off or dry run on (follow()).
+
+"Open" means the taskbar exists (taskbar_open), not that an explorer.exe
+runs: a folder window can run without one.
 
 Restore, and quitting Tweakset, stop the Keeper and open Explorer again.
 Start, search and the touch keyboard start by themselves when needed. If
@@ -31,7 +36,7 @@ from xml.sax.saxutils import escape
 
 import psutil
 
-from gamemode.core import anticheat, autostart, elevation, proc, safety
+from gamemode.core import anticheat, autostart, elevation, proc, safety, watcher
 from gamemode.core.logfmt import FAIL, OK, SKIP, WOULD
 from gamemode.core.module import Module
 from gamemode.core.proc import ProcessTarget
@@ -48,6 +53,8 @@ EXIT_GRACE_S = 10       # a game that restarts itself keeps the shell closed
 HELPER_RETRY_S = 60     # how often Start, search and the like are closed again
 MAX_RETURNS = 5         # then Explorer is left open for the rest of the game
 OPEN_WAIT_S = 15
+OPEN_RETRY_S = 60
+MAX_OPENS = 5           # failed tries after one game; restore and quit still try
 
 PROCESS_TERMINATE = 0x0001
 
@@ -85,6 +92,14 @@ def copying_files() -> bool:
     return bool(u32.FindWindowW("OperationStatusWindow", None))
 
 
+def taskbar_open() -> bool:
+    """Whether Explorer runs as the shell, i.e. the taskbar window exists."""
+    u32 = ctypes.WinDLL("user32")
+    u32.FindWindowW.restype = wintypes.HWND
+    u32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
+    return bool(u32.FindWindowW("Shell_TrayWnd", None))
+
+
 def available_bytes() -> int:
     return psutil.virtual_memory().available
 
@@ -99,10 +114,6 @@ def shell_pids(processes=None) -> dict:
     mine = _session_id(os.getpid())
     return {pid: names[pid] for pid in proc.find_target(SHELL, processes)
             if safety.shell_closable(names[pid]) and _session_id(pid) == mine}
-
-
-def explorer_running(processes=None) -> bool:
-    return "explorer" in shell_pids(processes).values()
 
 
 def task_xml(user=None) -> str:
@@ -160,8 +171,8 @@ def start_explorer() -> None:
 
 
 def open_explorer(log) -> bool:
-    """Open Explorer unless it's running already. True when it runs."""
-    if explorer_running():
+    """Open Explorer unless the taskbar is there already. True when it is."""
+    if taskbar_open():
         log("  Explorer is already open" + SKIP)
         return True
     try:
@@ -170,7 +181,7 @@ def open_explorer(log) -> bool:
         log(f"  {e}. Press Ctrl+Shift+Esc, then Run new task, and type explorer" + FAIL)
         return False
     for _ in range(OPEN_WAIT_S * 2):
-        if explorer_running():
+        if taskbar_open():
             log("  Opened Explorer again" + OK)
             return True
         time.sleep(0.5)
@@ -182,20 +193,27 @@ class Keeper:
     """Closes the shell while a game runs and opens it afterwards. step() is
     one poll; start() runs it on a thread until stop()."""
 
-    def __init__(self, games, log, clock=time.monotonic):
+    def __init__(self, games, log, profile_id=None, clock=time.monotonic):
         self.games = safety.normalize_names(games)
         self.log = log
+        self.profile_id = profile_id
         self.clock = clock
         self.closed = False         # we closed Explorer and haven't opened it again
+        self._error = None
+        self._stop = threading.Event()
+        self._thread = None
+        self._reset()
+
+    def _reset(self):
+        """Ready for the next game."""
         self._seen = None           # when the game was first seen
         self._gone = None           # when it was first missing
         self._closes = 0            # times Explorer was closed for this game
         self._last_close = None
-        self._leave_open = False
+        self._leave_open = False    # for the rest of this game
         self._waiting_copy = False
-        self._error = None
-        self._stop = threading.Event()
-        self._thread = None
+        self._opens = 0             # failed tries to open Explorer
+        self._next_open = None
 
     def start(self):
         self._thread = threading.Thread(target=self._run, name="close-shell", daemon=True)
@@ -223,41 +241,50 @@ class Keeper:
             self._gone = None
             if self._seen is None:
                 self._seen = now
-            if now - self._seen >= START_DELAY_S and not self._leave_open:
+            if now - self._seen < START_DELAY_S:
+                return
+            if self._may_close():
                 self._close(processes, now)
+            elif self.closed:
+                self._open(now)
             return
-        if self._seen is None:
+        if self._seen is not None:
+            if self._gone is None:
+                self._gone = now
+            if now - self._gone < EXIT_GRACE_S:
+                return
+            self._reset()
+        if self.closed:
+            self._open(now)
+
+    def _may_close(self) -> bool:
+        """Checked at every poll, closed or not: a game with kernel anticheat
+        may start at any time. An unreadable service list counts as one."""
+        if self._leave_open or _turned_off(self.profile_id):
+            return False
+        if anticheat.scan() != [] or not safety.shell_closable("explorer"):
+            self._leave_open = True
+            self.log("  Leaving Explorer open" + SKIP)
+            return False
+        return True
+
+    def _open(self, now):
+        if self._opens >= MAX_OPENS or (self._next_open is not None and now < self._next_open):
             return
-        if self._gone is None:
-            self._gone = now
-        if now - self._gone < EXIT_GRACE_S:
-            return
-        if self.closed and not open_explorer(self.log):
-            self._gone = now        # try again after another grace period
-            return
-        self.closed = False
-        self._seen = self._gone = self._last_close = None
-        self._closes, self._leave_open, self._waiting_copy = 0, False, False
+        if open_explorer(self.log):
+            self.closed, self._opens, self._next_open = False, 0, None
+        else:
+            self._opens += 1
+            self._next_open = now + OPEN_RETRY_S
 
     def _close(self, processes, now):
         pids = shell_pids(processes)
-        explorer = "explorer" in pids.values()
+        explorer = {pid for pid, name in pids.items() if name == "explorer"}
         if not pids or (not explorer and self._last_close is not None
                         and now - self._last_close < HELPER_RETRY_S):
             return
-        # Checked at every close: a game with kernel anticheat may have
-        # started since activation. An unreadable list counts as one.
-        found = anticheat.scan()
-        if found is None or found:
-            self._leave_open = True
-            self.log("  Leaving Explorer open" + SKIP)
-            if self.closed and not explorer:
-                self.closed = not open_explorer(self.log)
-            return
         if explorer and self._closes > MAX_RETURNS:
-            self._leave_open = True
-            self.closed = False
-            self.log("  Windows keeps opening Explorer again; leaving it open" + SKIP)
+            self._give_up("Windows keeps opening Explorer again; leaving it open")
             return
         if explorer and copying_files():
             if not self._waiting_copy:
@@ -274,17 +301,46 @@ class Keeper:
         self._last_close = now
         if not explorer:
             return
-        time.sleep(2)   # not _stop.wait: stop() must not see an Explorer that's still ending
-        if explorer_running():
-            self.log("  Explorer didn't close" + FAIL)
+        time.sleep(2)
+        if explorer & {pid for pid, _ in proc.snapshot()}:
+            self._give_up("Explorer didn't close; leaving it open")
         elif self._closes == 1:
             freed = (available_bytes() - before) / GB
             self.log(f"  Closed Explorer: {'+' if freed >= 0 else ''}{freed:.2f} GB RAM available" + OK)
         else:
             self.log("  Explorer came back; closed it again" + OK)
 
+    def _give_up(self, why):
+        # A folder window without a taskbar isn't "open": the next poll opens it.
+        self._leave_open = True
+        self.closed = not taskbar_open()
+        self.log(f"  {why}" + SKIP)
+
 
 _keeper = None
+_live_cfg = None
+
+
+def follow(get_cfg) -> None:
+    """The app's current config, so a change made while the game runs counts."""
+    global _live_cfg
+    _live_cfg = get_cfg
+
+
+def _turned_off(profile_id) -> bool:
+    """Whether the user has turned this off since activation: dry run on, or
+    the session's profile edited. Picking another profile changes nothing
+    until the next activation."""
+    cfg = _live_cfg() if _live_cfg else None
+    if not cfg:
+        return False
+    if cfg.get("dry_run"):
+        return True
+    profile = cfg.get("profile") or {}
+    if profile.get("id") != profile_id:
+        return False
+    return (not profile.get("aggressive") or bool(profile.get("anticheat"))
+            or not (cfg.get("modules") or {}).get(CloseShell.id, {}).get("enabled"))
 
 
 def _replace_keeper(new) -> bool:
@@ -298,16 +354,18 @@ def _replace_keeper(new) -> bool:
     return old.closed
 
 
-def on_quit(log) -> None:
-    """Tweakset is closing: never leave the PC without a taskbar."""
-    if _replace_keeper(None):
+def on_quit(log, journaled=False) -> None:
+    """Tweakset is closing: never leave the PC without a taskbar. journaled:
+    the journal still has this module's entry, which outlives the Keeper when
+    a restore failed or the app crashed."""
+    if (_replace_keeper(None) or journaled) and not taskbar_open():
         open_explorer(log)
 
 
 class CloseShell(Module):
     id = "close_shell"
     label = "Close Explorer during the game"
-    description = "Closes the taskbar, desktop and Start while the game runs; they come back after it"
+    description = "Closes the taskbar and Start while the game runs; open folder windows don't come back"
     risk_tier = "aggressive"    # off unless a profile lists it
     aggressive_only = True
     anticheat_safe = False
@@ -317,15 +375,21 @@ class CloseShell(Module):
         return "Explorer: open it again"
 
     def games(self, cfg) -> list:
-        return list((cfg.get("profile") or {}).get("match_executables") or [])
+        """The profile's apps without the local AI servers, which run all day."""
+        never = watcher.never_trigger()
+        return [name for name in (cfg.get("profile") or {}).get("match_executables") or []
+                if proc.normalize_proc_name(name) not in never]
 
     def apply(self, ctx):
         games = self.games(ctx.cfg)
         if not games:
             ctx.log("  Explorer stays open: add the game to this profile first" + SKIP)
             return
-        if not explorer_running():
+        if not taskbar_open():
             ctx.log("  Explorer isn't running" + SKIP)
+            return
+        if not safety.shell_closable("explorer"):
+            ctx.log("  Explorer stays open: it's on a never-touch list" + SKIP)
             return
         names = " or ".join(games)
         if ctx.dry_run:
@@ -333,14 +397,14 @@ class CloseShell(Module):
             ctx.preview("Explorer, Start and search", "open", "closed while the game runs")
             return
         ctx.record({"explorer": "open"})
-        keeper = Keeper(games, ctx.log)
+        keeper = Keeper(games, ctx.log, (ctx.cfg.get("profile") or {}).get("id"))
         _replace_keeper(keeper)
         keeper.start()
         ctx.log(f"  Explorer closes {START_DELAY_S} s after {names} starts" + OK)
 
     def revert(self, entry, ctx):
         if ctx.dry_run:
-            if explorer_running():
+            if taskbar_open():
                 ctx.log("  Explorer is already open" + SKIP)
             else:
                 ctx.log("  [dry run] would open Explorer again" + WOULD)

@@ -127,6 +127,8 @@ def sandbox(tmp_path, monkeypatch):
     from gamemode.modules import close_shell
     monkeypatch.setattr(close_shell, "end_process", blocked)
     monkeypatch.setattr(close_shell, "copying_files", lambda: False)
+    monkeypatch.setattr(close_shell, "taskbar_open", lambda: True)
+    monkeypatch.setattr(close_shell, "_live_cfg", None)
     monkeypatch.setattr(close_shell, "_session_id", lambda pid: 1)
     monkeypatch.setattr(close_shell.Keeper, "start", lambda self: None)
     monkeypatch.setattr(close_shell, "_keeper", None)

@@ -93,7 +93,7 @@ def test_fresh_install_gets_defaults_and_starters(sandbox):
         "Photo editing"]  # no Streaming (Phase 10), no Frametime test (Phase 12)
     cfg = effective_config(settings, store)
     ux = {"visual_effects", "game_bar", "pointer_precision",  # Phase 6: off by default
-          "single_display"}  # aggressive profiles only (2026-12-17)
+          "single_display", "close_shell"}  # aggressive profiles only
     assert all(sec["enabled"] for mid, sec in cfg["modules"].items() if mid not in ux)
     assert not any(cfg["modules"][mid]["enabled"] for mid in ux)
     # Phase 12: only what differs from the defaults (and the machine pack) is stored.

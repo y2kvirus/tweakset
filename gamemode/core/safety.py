@@ -69,7 +69,7 @@ BLOCKED_TARGETS = [
      r"AutoHotkey|DS4Windows|reWASD", "capture, GPU driver helper or input remapper"),
     (r"System$|Idle$|Registry$|Secure System|smss|csrss|wininit|winlogon|services$|lsass|lsaiso|"
      r"svchost|dwm|explorer|fontdrvhost|MemCompression|sihost|ctfmon|ShellExperienceHost|"
-     r"StartMenuExperienceHost|SearchHost|TextInputHost|taskhostw|LogonUI|dllhost|WmiPrvSE",
+     r"StartMenuExperienceHost|SearchHost|MiniSearchHost|TextInputHost|taskhostw|LogonUI|dllhost|WmiPrvSE",
      "core Windows process"),
     (r"Tweakset|tweakset-cli|TweaksetRestore|GameModeApp|Game Mode|gamemode-cli|GameModeRestore",
      "Tweakset itself"),
@@ -81,6 +81,13 @@ _BLOCKED = [(re.compile(rf"^(?:{p})", re.IGNORECASE), why) for p, why in BLOCKED
 # anticheat runs (orchestrator.build_context). Every other category stays
 # blocked in every profile.
 OVERRIDABLE = frozenset({"password manager"})
+
+# The Windows shell. One module (close_shell, aggressive profiles only) may
+# close these while the profile's game runs, and opens Explorer afterwards.
+# Not a lifted category: blocked_reason refuses them everywhere, so no
+# profile, pack or screen can target them. This list doesn't grow.
+SHELL_PROCESSES = ("explorer", "StartMenuExperienceHost", "SearchHost", "MiniSearchHost",
+                   "ShellExperienceHost", "TextInputHost")
 
 # Folders games install into (R2): a running process under one is a game,
 # protected by name and path alone even when no profile lists it.
@@ -152,6 +159,14 @@ def blocked_reason(name: str, allow=frozenset()):
     if base in _extras["never_touch"]:
         return "on the never-touch list"
     return None
+
+
+def shell_closable(name: str) -> bool:
+    """Whether close_shell may close `name`: on SHELL_PROCESSES and not
+    protected by the machine pack, the games scan or the never-touch list."""
+    base = proc.normalize_proc_name(os.path.basename(name or "").strip())
+    return (base in normalize_names(SHELL_PROCESSES) and not is_protected_game(name)
+            and base not in _extras["never_touch"])
 
 
 def is_protected_game(name: str) -> bool:

@@ -192,7 +192,7 @@ def test_default_enabled_follows_risk_tier():
 
 def test_ported_modules_stay_on_by_default():
     # Phase 6's Windows UX modules are the only session modules off by default.
-    ux = {"visual_effects", "game_bar", "pointer_precision", "single_display"}
+    ux = {"visual_effects", "game_bar", "pointer_precision", "single_display", "close_shell"}
     assert all(m.default_config()["enabled"] for m in registry.session_modules(available_only=False)
                if m.id not in ux)
 

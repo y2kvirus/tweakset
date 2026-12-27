@@ -38,7 +38,7 @@ CLI exit codes: 0 ok / active, 1 errors, 2 usage or unknown profile, 3 unreachab
   - `proc.py`, `sysinfo.py`, `perf.py`: handle-free process enumeration, per-process memory/CPU via `NtQuerySystemInformation`, per-process VRAM via PDH counters.
   - `watcher.py` (process and fullscreen triggers, dead-man restore), `hotkey.py` (`RegisterHotKey`), `autostart.py` (the logon task), `library.py` (local game library scan).
   - `checks.py`, `preflight.py`: read-only probes for the Ready? screen. `gpu.py`, `display.py`, `coretemp.py`, `anticheat.py`: read-only hardware and driver state.
-  - `gamefolder.py`: a folder on a profile's app list (`match_executables`) stands for the game programs in it, so a renamed `.exe` is still found. `ProfileStore` turns folders into program names, and nothing else sees the folder. It only lists files.
+  - `gamefolder.py`: a folder on a profile's app list (`match_executables`) stands for the game programs in it, so a renamed `.exe` is still found. `ProfileStore` turns folders into program names, and everything under the folder is protected by its path. It only lists files, on a thread.
   - `stats.py`, `session.py`, `history.py`: system-wide samples, before/after snapshots, `history.jsonl`.
   - `logfmt.py`: log lines carry a result marker (`"\x1f" + OK/DONE/SKIP/OFF/WOULD/FAIL`) that only the UI renders; everything else prints `logfmt.plain(line)`.
 - `gamemode/modules/`: one file per optimization.

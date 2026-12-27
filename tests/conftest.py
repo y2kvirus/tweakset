@@ -123,6 +123,10 @@ def sandbox(tmp_path, monkeypatch):
     monkeypatch.setattr(single_display, "adapter_name", lambda luid: None)
     monkeypatch.setattr(single_display, "set_config", blocked)
     monkeypatch.setattr(single_display, "set_topology", blocked)
+    from gamemode.core import gamefolder, safety
+    monkeypatch.setitem(safety._profile_folders, "parts", ())
+    monkeypatch.setattr(gamefolder, "_cache", {})
+    monkeypatch.setattr(gamefolder, "_refreshing", set())
     # The shell can't be closed, and no Keeper thread outlives a test.
     from gamemode.modules import close_shell
     monkeypatch.setattr(close_shell, "end_process", blocked)

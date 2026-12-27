@@ -85,23 +85,29 @@ def end_process(pid) -> bool:
 
 
 def copy_windows(pids) -> dict:
-    """{window: visible} of Explorer's copy, move and delete windows in the
-    processes `pids`. A minimized one is visible. Explorer often keeps a
-    finished one, hidden ("100% complete"), for as long as it runs."""
-    u32 = ctypes.WinDLL("user32")
-    u32.FindWindowExW.restype = wintypes.HWND
-    u32.FindWindowExW.argtypes = [wintypes.HWND, wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR]
+    """{(window, title): visible} of Explorer's copy, move and delete windows
+    in the processes `pids`. A minimized one is visible. Explorer often keeps
+    a finished one, hidden ("100% complete"), for as long as it runs."""
+    u32 = ctypes.WinDLL("user32", use_last_error=True)
+    visit = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    u32.EnumWindows.argtypes = [visit, wintypes.LPARAM]
+    u32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    u32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
     u32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
     u32.IsWindowVisible.argtypes = [wintypes.HWND]
-    out, hwnd = {}, None
-    for _ in range(100):
-        hwnd = u32.FindWindowExW(None, hwnd, "OperationStatusWindow", None)
-        if not hwnd or hwnd in out:
-            break
-        owner = wintypes.DWORD()
-        u32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
-        if owner.value in pids:
-            out[hwnd] = bool(u32.IsWindowVisible(hwnd))
+    out, buf, owner = {}, ctypes.create_unicode_buffer(256), wintypes.DWORD()
+
+    def each(hwnd, _):
+        u32.GetClassNameW(hwnd, buf, len(buf))
+        if buf.value == "OperationStatusWindow":
+            u32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+            if owner.value in pids:
+                buf.value = ""
+                u32.GetWindowTextW(hwnd, buf, len(buf))
+                out[(hwnd, buf.value)] = bool(u32.IsWindowVisible(hwnd))
+        return True
+    if not u32.EnumWindows(visit(each), 0):
+        raise ctypes.WinError(ctypes.get_last_error())
     return out
 
 
@@ -331,8 +337,8 @@ class Keeper:
 
     def _copying(self, explorer) -> bool:
         """Whether closing Explorer now could cut a copy off. A hidden window
-        is a finished copy, unless it's new since the last look: then it may
-        be one that's just starting."""
+        is a finished copy, unless it or its title is new since the last look:
+        then it may be a copy that's just starting."""
         windows = copy_windows(explorer)
         hidden = frozenset(w for w, visible in windows.items() if not visible)
         starting, self._hidden = hidden - self._hidden, hidden
@@ -423,7 +429,8 @@ class CloseShell(Module):
 
     def apply(self, ctx):
         games = games_of(ctx.cfg)
-        if not games:
+        folders = (ctx.cfg.get("profile") or {}).get("match_folders")
+        if not games and not folders:
             ctx.log("  Explorer stays open: add the game to this profile first" + SKIP)
             return
         if not taskbar_open():
@@ -432,7 +439,7 @@ class CloseShell(Module):
         if not safety.shell_closable("explorer"):
             ctx.log("  Explorer stays open: it's on a never-touch list" + SKIP)
             return
-        names = " or ".join(games)
+        names = " or ".join(games) or "the game"     # its folder has no program yet
         if ctx.dry_run:
             ctx.log(f"  [dry run] would close Explorer while {names} runs" + WOULD)
             ctx.preview("Explorer, Start and search", "open", "closed while the game runs")

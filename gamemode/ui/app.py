@@ -1035,8 +1035,10 @@ class App(Shell, ctk.CTk):
                     fg = watcher.foreground_fullscreen(procs)
                 profiles = [(s, {**self.store.profiles[s], "match_executables": self.store.match_names(s)})
                             for s in self._watch_order()]
-                if dict(profiles)[self.cfg["active_profile"]]["match_executables"] != \
-                        self.cfg["profile"]["match_executables"]:
+                slug = self.cfg["active_profile"]
+                if (self.store.match_names(slug) != self.cfg["profile"]["match_executables"]
+                        or self.store.protected_executables(slug) != self.cfg["protected_executables"]
+                        or self.store.anticheat_executables() != self.cfg["anticheat_executables"]):
                     self.reload_active_profile()     # a game folder has other programs now
                 events = self.watcher.tick(procs, profiles, self.cfg, self._is_active(),
                                            self.cfg["active_profile"], fg)

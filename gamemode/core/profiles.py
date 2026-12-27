@@ -246,7 +246,13 @@ class ProfileStore:
             self.profiles[slug] = profile
         if BASE not in self.profiles:
             self.save(self.default_base(), BASE)
+        self._protect_folders()
         return self
+
+    def _protect_folders(self):
+        """Every profile's game folders, protected by path (safety)."""
+        safety.set_profile_folders([f for p in self.profiles.values()
+                                    for f in gamefolder.patterns(p.get("match_executables"))])
 
     def _set_aside(self, path):
         """Keep a Default profile that didn't load, so writing a fresh one
@@ -265,6 +271,7 @@ class ProfileStore:
         slug = slug or self.unique_slug(profile["name"])
         write_json_atomic(self.dir / f"{slug}.json", profile)
         self.profiles[slug] = profile
+        self._protect_folders()
         return slug
 
     def delete(self, slug):
@@ -272,6 +279,7 @@ class ProfileStore:
             raise ProfileError("the Default profile can't be deleted")
         (self.dir / f"{slug}.json").unlink(missing_ok=True)
         self.profiles.pop(slug, None)
+        self._protect_folders()
 
     def rename(self, slug, profile) -> str:
         """Save an edited profile, moving its file if the name (slug) changed."""
@@ -400,6 +408,7 @@ class ProfileStore:
             "params": params,
             "power_plan": plan,
             "match_executables": gamefolder.names(own.get("match_executables")),
+            "match_folders": gamefolder.patterns(own.get("match_executables")),
             "anticheat": bool(own.get("anticheat")),
             "aggressive": bool(own.get("aggressive")) and not own.get("anticheat"),
             "auto_activate": bool(own.get("auto_activate")),

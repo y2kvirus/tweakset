@@ -109,9 +109,9 @@ def walk_executables(folder, max_depth=MAX_DEPTH):
     return exes, seen
 
 
-def pick_executables(found, preferred=()) -> list:
+def pick_executables(found, preferred=(), limit=MAX_EXES) -> list:
     """The store's launch entries first, then the largest found executables
-    (within a quarter of the biggest), as unique basenames, at most MAX_EXES."""
+    (within a quarter of the biggest), as unique basenames, at most `limit`."""
     out = []
 
     def add(name):
@@ -125,7 +125,7 @@ def pick_executables(found, preferred=()) -> list:
         for path, size in sorted(found, key=lambda f: -f[1]):
             if size >= biggest / 4:
                 add(path)
-    return out[:MAX_EXES]
+    return out[:limit]
 
 
 def _game(title, source, folder, preferred=()):

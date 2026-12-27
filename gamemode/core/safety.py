@@ -105,6 +105,10 @@ _extras = {"protected": frozenset(), "never_touch": frozenset(), "trim_exempt": 
 _library = {"names": frozenset(), "dirs": ()}
 
 
+# Game folders on any profile's app list, as path parts (set_profile_folders).
+_profile_folders = {"parts": ()}
+
+
 PRIORITY_RULE = "Tweakset never changes process priorities"
 
 
@@ -142,6 +146,23 @@ def set_library(names=(), install_dirs=()) -> None:
     """Executables and install folders from the Games tab scan (R2)."""
     _library["names"] = normalize_names(names)
     _library["dirs"] = tuple(os.path.normcase(d).rstrip("\\") + "\\" for d in install_dirs if d)
+
+
+def part_matches(name: str, pattern: str) -> bool:
+    """One lowercase path part against another that may hold a *."""
+    return re.fullmatch(".*".join(re.escape(x) for x in pattern.split("*")), name, re.DOTALL) is not None
+
+
+def folder_covers(folder_parts, path_parts) -> bool:
+    """Whether a path is the folder or lies under it (lowercase parts)."""
+    return len(path_parts) >= len(folder_parts) and all(
+        part_matches(have, want) for have, want in zip(path_parts, folder_parts))
+
+
+def set_profile_folders(folders) -> None:
+    """Game folders the profiles name, already checked (gamefolder.patterns).
+    Programs under them are protected by path, so a renamed game is too."""
+    _profile_folders["parts"] = tuple(tuple(f.lower().split("\\")) for f in folders)
 
 
 def blocked_reason(name: str, allow=frozenset()):
@@ -193,6 +214,9 @@ def is_game_path(path) -> bool:
     p = os.path.normcase(path)
     if any(x in p for x in GAME_PATH_EXCEPTIONS):
         return False
+    parts = p.lower().split("\\")
+    if any(folder_covers(f, parts) for f in _profile_folders["parts"]):
+        return True
     return any(m in p for m in GAME_PATH_MARKERS) or any(p.startswith(d) for d in _library["dirs"])
 
 

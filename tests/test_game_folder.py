@@ -1,19 +1,15 @@
 """Game folders on a profile's app list, and the Activity Log file."""
 import os
+import threading
+import time
 
 import pytest
 
-from gamemode.core import activitylog, gamefolder, paths, watcher
+from gamemode.core import activitylog, gamefolder, paths, safety, watcher
 from gamemode.core.config import bootstrap
 from gamemode.core.logfmt import OK
 from gamemode.core.profiles import ProfileError
 from gamemode.ui import scr_profile
-
-
-@pytest.fixture(autouse=True)
-def fresh(monkeypatch):
-    monkeypatch.setattr(gamefolder, "_cache", {})
-    monkeypatch.setattr(gamefolder, "_refreshing", set())
 
 
 @pytest.fixture
@@ -46,7 +42,7 @@ def later(monkeypatch):
 
     class Now:
         def __init__(self, target, args, **_):
-            self.start = lambda: target(*args)
+            self.start, self.join = lambda: target(*args), lambda timeout=None: None
     monkeypatch.setattr(gamefolder.threading, "Thread", Now)
 
 
@@ -80,13 +76,15 @@ def test_a_star_covers_the_next_version(folder):
 
 @pytest.mark.parametrize("entry", [
     "C:\\", "C:\\Windows", r"C:\Windows\System32", r"C:\Program Files", r"C:\Users", r"C:\Users\me",
-    "%LOCALAPPDATA%\\", r"\\server\share\game", r"games\mygame", r"C:\Ga*\mygame", r"C:\Games\*", r"C:\Games\ab*"])
+    "%LOCALAPPDATA%\\", r"\\server\share\game", r"games\mygame", r"C:\Ga*\mygame", r"C:\Games\*", r"C:\Games\ab*",
+    r"C:\Win*", r"C:\Windows*\System32", r"C:\Program Files*", r"C:\Users*", r"C:\Users\oth*", r"C:\Users\other",
+    r"C:\Users\me\App*", r"C:\Users\me\AppData\Loc*"])
 def test_folders_that_are_not_one_game_are_refused(entry, monkeypatch):
     for name, value in {"SystemRoot": r"C:\Windows", "ProgramFiles": r"C:\Program Files",
                         "USERPROFILE": r"C:\Users\me", "LOCALAPPDATA": r"C:\Users\me\AppData\Local"}.items():
         monkeypatch.setenv(name, value)
     assert gamefolder.is_folder(entry) and gamefolder.refusal(entry)
-    assert gamefolder.names([entry]) == []
+    assert gamefolder.names([entry]) == [] and gamefolder.patterns([entry]) == []
 
 
 @pytest.mark.parametrize("entry", [
@@ -94,6 +92,79 @@ def test_folders_that_are_not_one_game_are_refused(entry, monkeypatch):
 def test_game_folders_are_accepted(entry, monkeypatch):
     monkeypatch.setenv("LOCALAPPDATA", r"C:\Users\me\AppData\Local")
     assert gamefolder.refusal(entry) is None
+
+
+def test_old_loaders_do_not_hide_the_new_one(folder):
+    for i in range(6):
+        exe(folder / f"old{i}.exe", 5000 + i)
+    assert "newname.exe" in gamefolder.names([str(folder)])
+
+
+def test_brackets_in_a_folder_name(folder):
+    odd = folder.with_name("Loader-[beta] 3")
+    odd.mkdir()
+    exe(odd / "beta.exe", 100)
+    assert gamefolder.names([str(folder.parent / "Loader-[beta]*")]) == ["beta.exe"]
+
+
+def test_a_slow_folder_does_not_hold_up_the_window(folder, monkeypatch):
+    go = threading.Event()
+    real = gamefolder._read
+    monkeypatch.setattr(gamefolder, "FIRST_READ_S", 0.05)
+    monkeypatch.setattr(gamefolder, "_read", lambda entry: go.wait(10) and real(entry))
+    assert gamefolder.names([str(folder)]) == [] and gamefolder.names([str(folder)]) == []
+    go.set()
+    for _ in range(200):
+        if gamefolder._cache:
+            break
+        time.sleep(0.01)
+    assert gamefolder.names([str(folder)]) == ["newname.exe"]
+
+
+def test_programs_under_a_game_folder_are_protected_by_path(store):
+    slug = store.save({"name": "Guarded", "modules": [], "anticheat": True,
+                       "match_executables": [r"D:\Games\MyLoader-*"]})
+    paths_of = {1001: r"D:\Games\MyLoader-3\bin\justrenamed.exe", 1002: r"D:\Games\Other\x.exe"}
+    pids = safety.protected_pids([(1001, "justrenamed.exe"), (1002, "x.exe")], path_of=paths_of.get)
+    assert 1001 in pids and 1002 not in pids
+    store.delete(slug)
+    assert 1001 not in safety.protected_pids([(1001, "justrenamed.exe")], path_of=paths_of.get)
+
+
+def test_the_watcher_refreshes_other_profiles_names(monkeypatch):
+    # A Protected game profile that isn't selected: its new program counts at once.
+    from gamemode.ui.app import App
+    reloads = []
+
+    class Store:
+        profiles = {"base": {}, "guarded": {"anticheat": True}}
+        now = ["old.exe"]
+
+        def match_names(self, slug):
+            return self.now if slug == "guarded" else []
+
+        def protected_executables(self, slug):
+            return self.now
+
+        anticheat_executables = lambda self: self.now       # noqa: E731
+
+    class Fake:
+        busy, _watch_error, store, _watch_tick = False, None, Store(), App._watch_tick
+        cfg = {"active_profile": "base", "profile": {"match_executables": []},
+               "protected_executables": ["old.exe"], "anticheat_executables": ["old.exe"]}
+        watcher = type("W", (), {"tick": lambda *a: []})()
+        _is_active = lambda self: False                     # noqa: E731
+        _watch_order = lambda self: ["base", "guarded"]     # noqa: E731
+        after = lambda self, *a: None                       # noqa: E731
+        _append_log = reloads.append
+        reload_active_profile = lambda self: reloads.append("reload")   # noqa: E731
+    app = Fake()
+    monkeypatch.setattr("gamemode.core.proc.snapshot", lambda: [])
+    app._watch_tick()
+    assert reloads == []
+    app.store.now = ["new.exe"]
+    app._watch_tick()
+    assert reloads == ["reload"]
 
 
 def test_a_program_path_is_not_a_folder():
@@ -132,6 +203,8 @@ def test_the_activity_log_is_saved_and_rotates(monkeypatch):
     activitylog.write("  Closed Explorer" + OK)
     text = paths.activity_file().read_text(encoding="utf-8")
     assert text.endswith("  Closed Explorer\n") and text[:2] == "20"
+    activitylog.write("half a character: \ud83d")
+    assert "half a character: ?" in paths.activity_file().read_text(encoding="utf-8")
     monkeypatch.setattr(activitylog, "MAX_BYTES", 10)
     activitylog.write("next")
     assert "Closed" in paths.activity_file().with_name("activity.old.log").read_text(encoding="utf-8")

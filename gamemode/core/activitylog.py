@@ -16,7 +16,7 @@ def write(line) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         if path.exists() and path.stat().st_size >= MAX_BYTES:
             os.replace(path, path.with_name("activity.old.log"))
-        with open(path, "a", encoding="utf-8") as f:
+        with open(path, "a", encoding="utf-8", errors="replace") as f:
             f.write(f"{datetime.now():%Y-%m-%d %H:%M:%S}  {logfmt.plain(str(line))}\n")
     except OSError:
         pass

@@ -10,20 +10,23 @@ names() turns the list into program names, which is all the rest of the app
 works with. It only lists files: no process is touched. The programs are
 picked like the Games scan does (library.pick_executables): the largest ones,
 without launchers, updaters, uninstallers and anything on the blocked lists.
+Everything under the folder is also protected by its path right away
+(patterns, safety.set_profile_folders).
 """
-import fnmatch
 import ntpath
 import os
 import re
 import threading
 import time
 
-from gamemode.core import library
+from gamemode.core import library, safety
 
 REFRESH_S = 15          # how old a folder's list may be before it's read again
 MAX_DEPTH = 3
 MAX_FOLDERS = 5         # for a *, the newest ones
+MAX_PROGRAMS = 20       # per folder: older loaders may stay next to the new one
 MIN_LITERAL = 3         # characters before a *
+FIRST_READ_S = 1.0      # how long the first read may hold up the caller
 
 _cache = {}             # entry (lowercase) -> (time read, [names])
 _refreshing = set()
@@ -43,7 +46,14 @@ def _shared_folders() -> set:
     """Folders that hold many programs, so they can't stand for one game."""
     env = ("SystemDrive", "SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData",
            "PUBLIC", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "TEMP")
-    return {ntpath.normcase(ntpath.normpath(os.environ[n])) for n in env if os.environ.get(n)}
+    found = {ntpath.normpath(os.environ[n]) for n in env if os.environ.get(n)}
+    if os.environ.get("USERPROFILE"):       # and every other user's folder
+        found.add(ntpath.join(ntpath.dirname(ntpath.normpath(os.environ["USERPROFILE"])), "*"))
+    return found
+
+
+def _parts(path) -> list:
+    return path.lower().rstrip("\\").split("\\")
 
 
 def refusal(entry):
@@ -57,12 +67,24 @@ def refusal(entry):
         return "use * only in the last part"
     if parts and "*" in parts[-1] and len(parts[-1].split("*")[0]) < MIN_LITERAL:
         return f"put at least {MIN_LITERAL} characters before the *"
-    low = ntpath.normcase(path)
-    windows = ntpath.normcase(ntpath.normpath(os.environ.get("SystemRoot", r"C:\Windows")))
-    if not parts or (low + "\\").startswith(windows + "\\") or any(
-            (shared + "\\").startswith(low.rstrip("\\") + "\\") for shared in _shared_folders()):
+    mine = _parts(path)
+    windows = _parts(ntpath.normpath(os.environ.get("SystemRoot", r"C:\Windows")))
+    if not parts or safety.folder_covers(windows, mine) or any(
+            _meets(mine, _parts(shared)) for shared in _shared_folders()):
         return "pick the game's own folder"
     return None
+
+
+def _meets(mine, shared) -> bool:
+    """Whether the folder `mine` is, or holds, a shared one. Either may have a *."""
+    if len(mine) > len(shared):
+        return False
+    return all(safety.part_matches(b, a) or safety.part_matches(a, b) for a, b in zip(mine, shared))
+
+
+def patterns(entries) -> list:
+    """The usable folders among `entries` as full paths, for protection by path."""
+    return [_path(e) for e in entries or () if is_folder(e) and not refusal(e)]
 
 
 def _folders(path) -> list:
@@ -73,7 +95,7 @@ def _folders(path) -> list:
     try:
         with os.scandir(parent) as entries:
             for e in entries:
-                if fnmatch.fnmatch(e.name.lower(), pattern.lower()) and e.is_dir():
+                if safety.part_matches(e.name.lower(), pattern.lower()) and e.is_dir():
                     found.append((e.stat().st_mtime, e.path))
     except OSError:
         pass
@@ -85,8 +107,11 @@ def _read(entry) -> list:
         return []
     out = []
     for folder in _folders(_path(entry)):
+        if refusal(folder):
+            continue
         exes, _ = library.walk_executables(folder, MAX_DEPTH)
-        out += [n for n in library.pick_executables(exes) if n.lower() not in {o.lower() for o in out}]
+        out += [n for n in library.pick_executables(exes, limit=MAX_PROGRAMS)
+                if n.lower() not in {o.lower() for o in out}]
     return out
 
 
@@ -101,23 +126,25 @@ def _refresh(entry):
     finally:
         with _lock:
             _refreshing.discard(key)
-    return found
 
 
 def programs(entry) -> list:
-    """The folder's game programs. The first call reads the folder; later
-    ones answer at once and read it again in the background when it's due."""
+    """The folder's game programs as last read. Reading happens on a thread,
+    because a folder on a slow drive would hang the window: the first call
+    waits FIRST_READ_S for it, later ones answer at once."""
     key = str(entry).lower()
     known = _cache.get(key)
-    if known is None:
-        return list(_refresh(entry))
-    if time.monotonic() - known[0] >= REFRESH_S:
+    if known is None or time.monotonic() - known[0] >= REFRESH_S:
         with _lock:
             due = key not in _refreshing
             _refreshing.add(key)
         if due:
-            threading.Thread(target=_refresh, args=(entry,), name="game-folder", daemon=True).start()
-    return list(known[1])
+            reader = threading.Thread(target=_refresh, args=(entry,), name="game-folder", daemon=True)
+            reader.start()
+            if known is None:
+                reader.join(FIRST_READ_S)
+                known = _cache.get(key)
+    return list(known[1]) if known else []
 
 
 def names(entries) -> list:

@@ -169,19 +169,19 @@ def test_helpers_that_come_back_are_closed_slowly(pc, keeper):
 
 
 def test_waits_for_a_file_copy(pc, keeper, monkeypatch, logs):
-    windows = {11: False, 12: True}             # a finished one and a running one
+    windows = {(11, "done"): False, (12, "copy"): True}             # a finished one and a running one
     monkeypatch.setattr(close_shell, "copy_windows", lambda pids: dict(windows))
     pc.run("mygame.exe")
     after(pc, keeper, 90)
     assert pc.ended == [] and sum("copying files" in line for line in logs) == 1
-    windows[12] = False                         # finished: Explorer keeps it, hidden
+    windows[(12, "copy")] = False                         # finished: Explorer keeps it, hidden
     after(pc, keeper, 9)
     assert "explorer.exe" in pc.ended
 
 
 def test_a_finished_copy_does_not_keep_explorer_open(pc, keeper, monkeypatch, logs):
     # 2026-12-27: Explorer kept a hidden "100% complete" window for hours.
-    monkeypatch.setattr(close_shell, "copy_windows", lambda pids: {11: False})
+    monkeypatch.setattr(close_shell, "copy_windows", lambda pids: {(11, "100% complete"): False})
     pc.run("mygame.exe")
     after(pc, keeper, close_shell.START_DELAY_S + 6)
     assert "explorer.exe" in pc.ended and not any("copying" in line for line in logs)
@@ -192,12 +192,28 @@ def test_a_copy_that_is_just_starting_counts(pc, keeper, monkeypatch):
     monkeypatch.setattr(close_shell, "copy_windows", lambda pids: dict(windows))
     pc.run("mygame.exe")
     after(pc, keeper, close_shell.START_DELAY_S - 3)
-    windows[11] = False                         # not shown yet
-    keeper.step()
-    pc.now += 3
-    windows[11] = True
+    for title in ("0% complete", "1% complete", "2% complete"):     # not shown yet
+        windows.clear()
+        windows[(11, title)] = False
+        keeper.step()
+        pc.now += 3
+    windows[(11, title)] = True
     after(pc, keeper, 30)
     assert pc.ended == []
+
+
+def test_an_empty_game_folder_still_waits_for_the_game(pc, logs, monkeypatch):
+    cfg = _cfg(games=())
+    cfg["profile"].update(id="heavy-game", match_folders=[r"C:\Games\MyLoader"])
+    monkeypatch.setattr(close_shell, "_live_cfg", lambda: cfg)
+    orchestrator.activate(cfg, logs.append, Journal(), modules=[CloseShell()])
+    assert any("Explorer closes 30 s after the game starts" in line for line in logs)
+    k = close_shell._keeper
+    k.clock, k._stop.wait = (lambda: pc.now), (lambda seconds=None: False)
+    cfg["profile"]["match_executables"] = ["newloader.exe"]
+    pc.run("newloader.exe")
+    after(pc, k, 45)
+    assert "explorer.exe" in pc.ended
 
 
 def test_a_new_loader_is_the_game_too(pc, keeper, monkeypatch):

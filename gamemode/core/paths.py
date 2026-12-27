@@ -60,6 +60,10 @@ def journal_file() -> Path:
     return data_dir() / "journal.json"
 
 
+def activity_file() -> Path:
+    return data_dir() / "activity.log"
+
+
 def legacy_state_file() -> Path:
     return data_dir() / "state.json"
 

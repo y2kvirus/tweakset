@@ -169,13 +169,46 @@ def test_helpers_that_come_back_are_closed_slowly(pc, keeper):
 
 
 def test_waits_for_a_file_copy(pc, keeper, monkeypatch, logs):
-    copying = [True]
-    monkeypatch.setattr(close_shell, "copying_files", lambda: copying[0])
+    windows = {11: False, 12: True}             # a finished one and a running one
+    monkeypatch.setattr(close_shell, "copy_windows", lambda pids: dict(windows))
     pc.run("mygame.exe")
     after(pc, keeper, 90)
     assert pc.ended == [] and sum("copying files" in line for line in logs) == 1
-    copying[0] = False
-    after(pc, keeper, 6)
+    windows[12] = False                         # finished: Explorer keeps it, hidden
+    after(pc, keeper, 9)
+    assert "explorer.exe" in pc.ended
+
+
+def test_a_finished_copy_does_not_keep_explorer_open(pc, keeper, monkeypatch, logs):
+    # 2026-12-27: Explorer kept a hidden "100% complete" window for hours.
+    monkeypatch.setattr(close_shell, "copy_windows", lambda pids: {11: False})
+    pc.run("mygame.exe")
+    after(pc, keeper, close_shell.START_DELAY_S + 6)
+    assert "explorer.exe" in pc.ended and not any("copying" in line for line in logs)
+
+
+def test_a_copy_that_is_just_starting_counts(pc, keeper, monkeypatch):
+    windows = {}
+    monkeypatch.setattr(close_shell, "copy_windows", lambda pids: dict(windows))
+    pc.run("mygame.exe")
+    after(pc, keeper, close_shell.START_DELAY_S - 3)
+    windows[11] = False                         # not shown yet
+    keeper.step()
+    pc.now += 3
+    windows[11] = True
+    after(pc, keeper, 30)
+    assert pc.ended == []
+
+
+def test_a_new_loader_is_the_game_too(pc, keeper, monkeypatch):
+    cfg = _cfg()
+    cfg["profile"]["id"] = keeper.profile_id = "heavy-game"
+    monkeypatch.setattr(close_shell, "_live_cfg", lambda: cfg)
+    pc.run("newloader.exe")
+    after(pc, keeper, 60)
+    assert pc.ended == []
+    cfg["profile"]["match_executables"].append("newloader.exe")
+    after(pc, keeper, 45)
     assert "explorer.exe" in pc.ended
 
 
@@ -360,7 +393,7 @@ def test_no_keeper_when_it_should_not_run(pc, logs, cfg):
 
 
 def test_a_local_ai_server_is_not_the_game(pc, logs):
-    assert CloseShell().games(_cfg(games=("ollama.exe", "mygame.exe"))) == ["mygame.exe"]
+    assert close_shell.games_of(_cfg(games=("ollama.exe", "mygame.exe"))) == ["mygame.exe"]
 
 
 def test_never_touch_explorer_skips_it(pc, logs):

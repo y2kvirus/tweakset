@@ -126,7 +126,7 @@ def sandbox(tmp_path, monkeypatch):
     # The shell can't be closed, and no Keeper thread outlives a test.
     from gamemode.modules import close_shell
     monkeypatch.setattr(close_shell, "end_process", blocked)
-    monkeypatch.setattr(close_shell, "copying_files", lambda: False)
+    monkeypatch.setattr(close_shell, "copy_windows", lambda pids: {})
     monkeypatch.setattr(close_shell, "taskbar_open", lambda: True)
     monkeypatch.setattr(close_shell, "_live_cfg", None)
     monkeypatch.setattr(close_shell, "_session_id", lambda pid: 1)

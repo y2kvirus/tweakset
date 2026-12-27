@@ -142,6 +142,9 @@ class Watcher:
                 self._offered.setdefault(("process", norm), None)
             if self.session is None:
                 self.session = self._new_session(active_profile, by_slug, now)
+            else:
+                # A game folder's programs, or the app list, may change meanwhile.
+                self.session.names.update(self._names(by_slug.get(self.session.profile, {})))
             events += self._track_session(running, w, now)
         else:
             self.session = None
@@ -158,10 +161,14 @@ class Watcher:
                 self._fs = None
         return events
 
+    @staticmethod
+    def _names(profile) -> dict:
+        return {_norm(e): os.path.basename(e) for e in profile.get("match_executables", [])
+                if _norm(e) not in never_trigger()}
+
     def _new_session(self, slug, by_slug, now) -> Session:
         profile = by_slug.get(slug, {})
-        names = {_norm(e): os.path.basename(e) for e in profile.get("match_executables", [])
-                 if _norm(e) not in never_trigger()}
+        names = self._names(profile)
         names.update(self._expect)
         seen, self._expect = bool(self._expect), {}
         return Session(profile=slug, names=names, started=now, last_seen=now, seen=seen)

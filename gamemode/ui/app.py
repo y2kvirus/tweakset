@@ -1033,7 +1033,11 @@ class App(Shell, ctk.CTk):
                 fg = None
                 if self.cfg.get("fullscreen_trigger", {}).get("enabled") and not self._is_active():
                     fg = watcher.foreground_fullscreen(procs)
-                profiles = [(s, self.store.profiles[s]) for s in self._watch_order()]
+                profiles = [(s, {**self.store.profiles[s], "match_executables": self.store.match_names(s)})
+                            for s in self._watch_order()]
+                if dict(profiles)[self.cfg["active_profile"]]["match_executables"] != \
+                        self.cfg["profile"]["match_executables"]:
+                    self.reload_active_profile()     # a game folder has other programs now
                 events = self.watcher.tick(procs, profiles, self.cfg, self._is_active(),
                                            self.cfg["active_profile"], fg)
                 for event in events:

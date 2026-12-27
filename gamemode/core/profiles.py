@@ -33,7 +33,7 @@ import re
 import time
 from pathlib import Path
 
-from gamemode.core import paths, proc, registry, safety
+from gamemode.core import gamefolder, paths, proc, registry, safety
 from gamemode.core.fileio import read_json, write_json_atomic
 
 SCHEMA = 1
@@ -179,7 +179,10 @@ def normalize(raw, rejected=None, base=False) -> dict:
     for exe in match:
         if isinstance(exe, str) and exe.strip() and len(exe) <= 260:
             exe = exe.strip()
-            if exe.lower() not in seen:
+            why = gamefolder.refusal(exe) if gamefolder.is_folder(exe) else None
+            if why:
+                notes.append(f"{label}: ignored the folder {exe!r}: {why}")
+            elif exe.lower() not in seen:
                 seen.add(exe.lower())
                 clean_match.append(exe)
         else:
@@ -396,7 +399,7 @@ class ProfileStore:
             "modules": list(modules),
             "params": params,
             "power_plan": plan,
-            "match_executables": list(own.get("match_executables", [])),
+            "match_executables": gamefolder.names(own.get("match_executables")),
             "anticheat": bool(own.get("anticheat")),
             "aggressive": bool(own.get("aggressive")) and not own.get("anticheat"),
             "auto_activate": bool(own.get("auto_activate")),
@@ -423,7 +426,7 @@ class ProfileStore:
         names = set()
         for slug, p in self.profiles.items():
             if slug == active_slug or p.get("anticheat"):
-                names.update(p.get("match_executables", []))
+                names.update(gamefolder.names(p.get("match_executables")))
         return sorted(names, key=str.lower)
 
     def anticheat_executables(self) -> list:
@@ -431,7 +434,7 @@ class ProfileStore:
         names = set()
         for p in self.profiles.values():
             if p.get("anticheat"):
-                names.update(p.get("match_executables", []))
+                names.update(gamefolder.names(p.get("match_executables")))
         return sorted(names, key=str.lower)
 
     # -- edits from the Configuration tab -----------------------------------------
@@ -528,14 +531,18 @@ class ProfileStore:
         """Slugs of profiles whose match_executables include `exe`."""
         name = safety.normalize_names([exe])
         return [s for s in self.slugs()
-                if name & safety.normalize_names(self.profiles[s].get("match_executables", []))]
+                if name & safety.normalize_names(self.match_names(s))]
+
+    def match_names(self, slug) -> list:
+        """The profile's app list as program names, its game folders read."""
+        return gamefolder.names(self.profiles[slug].get("match_executables"))
 
     def add_match_executables(self, slug, names, anticheat=False) -> list:
         """Append `names` to profile `slug`'s match list. Returns the ones added.
         anticheat=True also flags the profile (never clears the flag)."""
         profile = self.get(slug)
         match = profile.setdefault("match_executables", [])
-        have = safety.normalize_names(match)
+        have = safety.normalize_names(gamefolder.names(match))
         added = [n for n in names if not safety.normalize_names([n]) & have]
         match.extend(added)
         if anticheat:

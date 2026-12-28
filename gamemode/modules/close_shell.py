@@ -19,6 +19,9 @@ nothing. It starts a Keeper, a thread that polls process names and
 - opens it mid-game when closing it is no longer allowed: kernel anticheat
   started, or the user turned this off or dry run on (follow()).
 
+While Explorer is closed, core/volumekeys.py handles the volume and mute keys,
+which Explorer otherwise does.
+
 "Open" means the taskbar exists (taskbar_open), not that an explorer.exe
 runs: a folder window can run without one.
 
@@ -36,7 +39,7 @@ from xml.sax.saxutils import escape
 
 import psutil
 
-from gamemode.core import anticheat, autostart, elevation, proc, safety, watcher
+from gamemode.core import anticheat, autostart, elevation, proc, safety, volumekeys, watcher
 from gamemode.core.logfmt import FAIL, OK, SKIP, WOULD
 from gamemode.core.module import Module
 from gamemode.core.proc import ProcessTarget
@@ -218,6 +221,7 @@ class Keeper:
         self.profile_id = profile_id
         self.clock = clock
         self.closed = False         # we closed Explorer and haven't opened it again
+        self._keys = None           # the volume keys, held while Explorer is closed
         self._error = None
         self._stop = threading.Event()
         self._thread = None
@@ -244,16 +248,34 @@ class Keeper:
         self._stop.set()
         if self._thread is not None and self._thread is not threading.current_thread():
             self._thread.join(timeout=OPEN_WAIT_S + 60)
+        self._release_keys()
 
     def _run(self):
         while not self._stop.wait(POLL_S):
             try:
-                self.step()
+                try:
+                    self.step()
+                finally:
+                    self._hold_keys()
                 self._error = None
             except Exception as e:
                 if str(e) != self._error:
                     self._error = str(e)
                     self.log(f"  Couldn't check Explorer: {e}" + FAIL)
+
+    def _hold_keys(self):
+        """Hold the volume keys exactly while Explorer is closed. A failed try
+        isn't repeated until Explorer has been open again."""
+        if not self.closed or self._stop.is_set():
+            self._release_keys()
+        elif self._keys is None:
+            self._keys = volumekeys.VolumeKeys(self.log)
+            self._keys.start()
+
+    def _release_keys(self):
+        keys, self._keys = self._keys, None
+        if keys is not None:
+            keys.stop()
 
     def step(self):
         now = self.clock()
@@ -299,6 +321,7 @@ class Keeper:
     def _open(self, now):
         if self._opens >= MAX_OPENS or (self._next_open is not None and now < self._next_open):
             return
+        self._release_keys()        # before Explorer starts, so it finds them free
         if open_explorer(self.log):
             self.closed, self._opens, self._next_open = False, 0, None
         else:

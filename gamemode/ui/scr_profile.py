@@ -9,7 +9,7 @@ refuses blocked names and frametimes for protected games. Nothing is saved
 until Save; leaving the screen any other way discards the edits."""
 import re
 
-from gamemode.core import registry, safety
+from gamemode.core import gamefolder, registry, safety
 from gamemode.core.profiles import BASE, PLAN_CHOICES, ProfileError
 from gamemode.ui import inputs, term
 from gamemode.ui.screen import Screen, View
@@ -46,6 +46,10 @@ def collect(profile, slug, name, description, plan, modules, pending, match, ant
     allow.sort(key=lambda mid: order.get(mid, 0))
     out["modules"] = allow + [p for p in pending if p not in allow]
     out["match_executables"] = [line.strip() for line in match.splitlines() if line.strip()]
+    for entry in filter(gamefolder.is_folder, out["match_executables"]):
+        why = gamefolder.refusal(entry)
+        if why:
+            raise ProfileError(f"{entry}: {why}")
     out["anticheat"] = bool(anticheat)
     out["auto_activate"] = bool(auto)
     return out
@@ -197,7 +201,8 @@ class ProfileScreen(Screen):
 
         field("pending", "Not installed yet", "Module ids, comma-separated. Skipped until installed.", width=60)
         field("match", "Auto-match executables", "One per line, e.g. mygame.exe, or add from [4] Games. Starting one offers this profile; "
-              "exiting it restores.", rows=4, width=40)
+              "exiting it restores. If the game's .exe name changes, enter its folder, "
+              "e.g. C:\\Games\\My Game or C:\\Games\\MyLoader-*.", rows=4, width=40)
 
         lines.append(term.blank())
         lines.append(option_row("Protected game", "on" if self.anticheat else "off",

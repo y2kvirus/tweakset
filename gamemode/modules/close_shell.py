@@ -84,13 +84,31 @@ def end_process(pid) -> bool:
         k32.CloseHandle(handle)
 
 
-def copying_files() -> bool:
-    """Whether an Explorer copy, move or delete window is open. Closing
-    Explorer would cut it off part way."""
-    u32 = ctypes.WinDLL("user32")
-    u32.FindWindowW.restype = wintypes.HWND
-    u32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
-    return bool(u32.FindWindowW("OperationStatusWindow", None))
+def copy_windows(pids) -> dict:
+    """{(window, title): visible} of Explorer's copy, move and delete windows
+    in the processes `pids`. A minimized one is visible. Explorer often keeps
+    a finished one, hidden ("100% complete"), for as long as it runs."""
+    u32 = ctypes.WinDLL("user32", use_last_error=True)
+    visit = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    u32.EnumWindows.argtypes = [visit, wintypes.LPARAM]
+    u32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    u32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    u32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    u32.IsWindowVisible.argtypes = [wintypes.HWND]
+    out, buf, owner = {}, ctypes.create_unicode_buffer(256), wintypes.DWORD()
+
+    def each(hwnd, _):
+        u32.GetClassNameW(hwnd, buf, len(buf))
+        if buf.value == "OperationStatusWindow":
+            u32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+            if owner.value in pids:
+                buf.value = ""
+                u32.GetWindowTextW(hwnd, buf, len(buf))
+                out[(hwnd, buf.value)] = bool(u32.IsWindowVisible(hwnd))
+        return True
+    if not u32.EnumWindows(visit(each), 0):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return out
 
 
 def taskbar_open() -> bool:
@@ -213,6 +231,7 @@ class Keeper:
         self._last_close = None
         self._leave_open = False    # for the rest of this game
         self._waiting_copy = False
+        self._hidden = frozenset()  # hidden copy windows at the last look
         self._unread = 0            # polls in a row that couldn't read the service list
         self._opens = 0             # failed tries to open Explorer
         self._next_open = None
@@ -239,6 +258,7 @@ class Keeper:
     def step(self):
         now = self.clock()
         processes = proc.snapshot()
+        self.games |= _live_games(self.profile_id)
         if any(proc.normalize_proc_name(name) in self.games for _, name in processes):
             self._gone = None
             if self._seen is None:
@@ -294,10 +314,7 @@ class Keeper:
         if explorer and self._closes > MAX_RETURNS:
             self._give_up("Windows keeps opening Explorer again; leaving it open")
             return
-        if explorer and copying_files():
-            if not self._waiting_copy:
-                self._waiting_copy = True
-                self.log("  Explorer is copying files; closing it when that's done")
+        if explorer and self._copying(explorer):
             return
         self._waiting_copy = False
         before = available_bytes()
@@ -318,6 +335,18 @@ class Keeper:
         else:
             self.log("  Explorer came back; closed it again" + OK)
 
+    def _copying(self, explorer) -> bool:
+        """Whether closing Explorer now could cut a copy off. A hidden window
+        is a finished copy, unless it or its title is new since the last look:
+        then it may be a copy that's just starting."""
+        windows = copy_windows(explorer)
+        hidden = frozenset(w for w, visible in windows.items() if not visible)
+        starting, self._hidden = hidden - self._hidden, hidden
+        if any(windows.values()) and not self._waiting_copy:
+            self._waiting_copy = True
+            self.log("  Explorer is copying files; closing it when that's done")
+        return bool(starting) or any(windows.values())
+
     def _give_up(self, why):
         # A folder window without a taskbar isn't "open": the next poll opens it.
         self._leave_open = True
@@ -333,6 +362,15 @@ def follow(get_cfg) -> None:
     """The app's current config, so a change made while the game runs counts."""
     global _live_cfg
     _live_cfg = get_cfg
+
+
+def _live_games(profile_id) -> frozenset:
+    """The profile's apps now: a new loader may have appeared in its game
+    folder, or the user added one, since activation."""
+    cfg = _live_cfg() if _live_cfg else None
+    if not cfg or (cfg.get("profile") or {}).get("id") != profile_id:
+        return frozenset()
+    return safety.normalize_names(games_of(cfg))
 
 
 def _turned_off(profile_id) -> bool:
@@ -370,6 +408,13 @@ def on_quit(log, journaled=False) -> None:
         open_explorer(log)
 
 
+def games_of(cfg) -> list:
+    """The profile's apps without the local AI servers, which run all day."""
+    never = watcher.never_trigger()
+    return [name for name in (cfg.get("profile") or {}).get("match_executables") or []
+            if proc.normalize_proc_name(name) not in never]
+
+
 class CloseShell(Module):
     id = "close_shell"
     label = "Close Explorer during the game"
@@ -382,15 +427,10 @@ class CloseShell(Module):
     def describe_entry(self, entry):
         return "Explorer: open it again"
 
-    def games(self, cfg) -> list:
-        """The profile's apps without the local AI servers, which run all day."""
-        never = watcher.never_trigger()
-        return [name for name in (cfg.get("profile") or {}).get("match_executables") or []
-                if proc.normalize_proc_name(name) not in never]
-
     def apply(self, ctx):
-        games = self.games(ctx.cfg)
-        if not games:
+        games = games_of(ctx.cfg)
+        folders = (ctx.cfg.get("profile") or {}).get("match_folders")
+        if not games and not folders:
             ctx.log("  Explorer stays open: add the game to this profile first" + SKIP)
             return
         if not taskbar_open():
@@ -399,7 +439,7 @@ class CloseShell(Module):
         if not safety.shell_closable("explorer"):
             ctx.log("  Explorer stays open: it's on a never-touch list" + SKIP)
             return
-        names = " or ".join(games)
+        names = " or ".join(games) or "the game"     # its folder has no program yet
         if ctx.dry_run:
             ctx.log(f"  [dry run] would close Explorer while {names} runs" + WOULD)
             ctx.preview("Explorer, Start and search", "open", "closed while the game runs")

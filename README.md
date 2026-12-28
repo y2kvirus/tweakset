@@ -70,6 +70,8 @@ Releases aren't code-signed yet, so Windows SmartScreen might warn you about an 
 - To turn Tweakset on or off from anywhere, press Ctrl+Alt+G. You can change the shortcut in **Options**.
 - To change the colors, go to **Options** and select **Theme**. Each press steps to the next theme: Pacific Night, SoCal Sunset, Paper (light) or High Contrast.
 - To have Tweakset offer itself when you start a game, add the game to a profile. When the game closes, Tweakset can turn itself off.
+- If a game's `.exe` name changes with updates or loaders, add its folder instead. In **Edit profile**, enter the folder under **Auto-match executables**, for example `C:\Games\My Game`. For a folder named after its version, use `*`, for example `C:\Games\MyLoader-*`.
+- To see what Tweakset did in an earlier run, open `%LOCALAPPDATA%\Tweakset\activity.log`.
 - To control Tweakset from a script, use `tweakset-cli.exe --status`, `--activate [--profile NAME]`, or `--restore`. To see what would happen without changing anything, add `--dry-run`.
 
 ## Restore and uninstall

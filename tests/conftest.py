@@ -11,6 +11,7 @@ stubbed to "nothing available". Phase 6: registry values read as absent and
 can't be written, desktop settings can't be set, no DNS queries. Phase 9:
 PresentMon can't be started (frametimes._popen raises; its signature check
 goes through the blocked run_hidden)."""
+import faulthandler
 import sys
 from pathlib import Path
 
@@ -123,10 +124,14 @@ def sandbox(tmp_path, monkeypatch):
     monkeypatch.setattr(single_display, "adapter_name", lambda luid: None)
     monkeypatch.setattr(single_display, "set_config", blocked)
     monkeypatch.setattr(single_display, "set_topology", blocked)
+    from gamemode.core import gamefolder, safety
+    monkeypatch.setitem(safety._profile_folders, "parts", ())
+    monkeypatch.setattr(gamefolder, "_cache", {})
+    monkeypatch.setattr(gamefolder, "_refreshing", set())
     # The shell can't be closed, and no Keeper thread outlives a test.
     from gamemode.modules import close_shell
     monkeypatch.setattr(close_shell, "end_process", blocked)
-    monkeypatch.setattr(close_shell, "copying_files", lambda: False)
+    monkeypatch.setattr(close_shell, "copy_windows", lambda pids: {})
     monkeypatch.setattr(close_shell, "taskbar_open", lambda: True)
     monkeypatch.setattr(close_shell, "_live_cfg", None)
     monkeypatch.setattr(close_shell, "_session_id", lambda pid: 1)
@@ -220,3 +225,8 @@ def make_ctx(logs):
         return Context(cfg=cfg, log=logs.append, dry_run=dry_run, protected_pids=protected,
                        journal=journal, module=module)
     return _make
+
+
+def pytest_unconfigure(config):
+    """If Python hangs on its way out, print where every thread is and stop."""
+    faulthandler.dump_traceback_later(60, exit=True, file=sys.__stderr__)

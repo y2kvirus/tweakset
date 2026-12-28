@@ -23,6 +23,7 @@ import tkinter.font as tkfont
 
 import customtkinter as ctk
 
+from gamemode.core import activitylog
 from gamemode.ui import inputs, msgline, term
 from gamemode.ui.msgline import Message, Messages
 from gamemode.ui.scr_checklist import ChecklistScreen
@@ -275,6 +276,7 @@ class Shell:
     # -- the docked log -------------------------------------------------------------------
     def _append_log(self, msg):
         self.log_lines.append(str(msg))
+        activitylog.write(msg)
         if len(self.log_lines) > LOG_KEEP:
             del self.log_lines[:len(self.log_lines) - LOG_KEEP]
         if self._dock_job is None:

@@ -28,7 +28,7 @@ Tweakset is a Windows tray app (Python 3.14, customtkinter, pystray, psutil, PyI
 4. No kernel drivers in this app (no WinRing0, RyzenAdj or LibreHardwareMonitor). Use NVML, WMI, performance counters, or Core Temp's shared memory when Core Temp runs.
 5. Global hotkeys use `RegisterHotKey` only, never a low-level keyboard hook.
 6. Never change Defender settings or scan schedules. Reading status is fine.
-7. No audio modules.
+7. No audio modules. The only exception, added at the owner's request: while `close_shell` keeps Explorer closed, `core/volumekeys.py` does Explorer's job for the volume and mute keys (default playback device, one step per press). It never touches audio software, services or other audio settings.
 8. Never connect, disconnect or reconfigure a VPN, and never create or change firewall rules.
 9. Never read API keys or tokens belonging to other programs. Restart local AI servers only through their own scheduled tasks.
 10. Never trim the working set of a local AI server.

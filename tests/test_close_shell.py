@@ -93,6 +93,7 @@ def keeper(pc, logs):
 def after(pc, keeper, seconds):
     for _ in range(int(seconds / close_shell.POLL_S) + 1):
         keeper.step()
+        keeper._hold_keys()
         pc.now += close_shell.POLL_S
 
 
@@ -362,8 +363,87 @@ def test_a_close_that_did_nothing_is_tried_again(pc, keeper, logs):
     after(pc, keeper, close_shell.START_DELAY_S)
     pc.end_works = True
     after(pc, keeper, 6)
-    assert "explorer.exe" in pc.ended and keeper.closed
+    assert "explorer.exe" in pc.ended and keeper.closed and keeper._keys
     assert not any("didn't close" in line for line in logs)
+
+
+def test_the_volume_keys_wait_for_the_taskbar_to_go(pc, keeper, monkeypatch):
+    # A close that failed, then a copy that holds up the next try.
+    pc.end_works = False
+    pc.run("mygame.exe")
+    after(pc, keeper, close_shell.START_DELAY_S)
+    pc.end_works = True
+    monkeypatch.setattr(close_shell, "copy_windows", lambda pids: {(1, "copy"): True})
+    after(pc, keeper, 60)
+    assert pc.taskbar and keeper._keys is None
+    monkeypatch.setattr(close_shell, "copy_windows", lambda pids: {})
+    after(pc, keeper, 6)
+    assert not pc.taskbar and keeper._keys
+    pc.quit("mygame.exe")
+    after(pc, keeper, 30)
+    assert pc.taskbar and keeper._keys is None
+
+
+def test_the_volume_keys_do_not_wait_for_a_slow_explorer(pc, keeper):
+    pc.linger = 1000
+    pc.run("mygame.exe")
+    after(pc, keeper, close_shell.START_DELAY_S)
+    assert pc.ended and not pc.taskbar and keeper._keys
+
+
+def test_an_explorer_that_keeps_its_taskbar_is_told_again(pc, keeper, logs, monkeypatch):
+    monkeypatch.setattr(pc, "end", lambda pid: pc.ended.append(pc.procs[pid]) or True)
+    monkeypatch.setattr(close_shell, "end_process", pc.end)
+    pc.run("mygame.exe")
+    after(pc, keeper, 200)
+    assert pc.ended.count("explorer.exe") == close_shell.MAX_FAILS
+    assert sum("didn't close" in line for line in logs) == 1 and not keeper.closed
+
+
+def test_a_new_explorer_while_the_old_one_is_ending(pc, keeper, logs):
+    pc.linger = 1000
+    pc.run("mygame.exe")
+    after(pc, keeper, close_shell.START_DELAY_S)
+    pc.linger = 0
+    pc.come_back()
+    after(pc, keeper, 60)
+    assert pc.ended.count("explorer.exe") == 2 and not pc.taskbar     # each one once
+    assert not any("didn't close" in line for line in logs)
+
+
+def test_one_of_two_explorers_is_refused(pc, keeper, logs, monkeypatch):
+    refused, tries = pc.run("explorer.exe"), []
+
+    def end(pid):
+        if pid == refused:
+            tries.append(pid)
+            if len(tries) < 6:
+                return False
+        pc.end(pid)
+        pc.taskbar = False      # the other one had it
+        return True
+    monkeypatch.setattr(close_shell, "end_process", end)
+    pc.run("mygame.exe")
+    after(pc, keeper, 90)
+    assert len(tries) == 6 and "explorer.exe" not in pc.names()     # tried until it worked
+    assert keeper.closed and not pc.opened
+    assert not any("didn't close" in line or "finishing" in line for line in logs)
+
+
+def test_stopping_waits_for_a_taskbar_that_is_about_to_go(pc, keeper, logs, monkeypatch):
+    # Told to end, but the taskbar only goes with the process.
+    def end(pid):
+        pc.ended.append(pc.procs[pid])
+        pc.ending[pid] = 20
+        return True
+    monkeypatch.setattr(close_shell, "end_process", end)
+    monkeypatch.setattr(close_shell, "taskbar_open", lambda: "explorer.exe" in pc.names())
+    pc.run("mygame.exe")
+    after(pc, keeper, close_shell.START_DELAY_S)
+    assert keeper.closed and close_shell.taskbar_open() and keeper._keys is None
+    monkeypatch.setattr(close_shell, "_keeper", keeper)
+    close_shell.on_quit(logs.append)
+    assert pc.opened == 1 and close_shell.taskbar_open()
 
 
 def test_a_failed_close_is_reported_once(pc, keeper, logs):

@@ -137,6 +137,7 @@ def sandbox(tmp_path, monkeypatch):
     monkeypatch.setattr(close_shell, "_session_id", lambda pid: 1)
     monkeypatch.setattr(close_shell.Keeper, "start", lambda self: None)
     monkeypatch.setattr(close_shell, "_keeper", None)
+    monkeypatch.setattr(close_shell.volumekeys.VolumeKeys, "start", lambda self: None)
     return tmp_path
 
 

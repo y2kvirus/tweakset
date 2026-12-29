@@ -55,6 +55,8 @@ START_DELAY_S = 30      # let the game's own startup finish first
 EXIT_GRACE_S = 10       # a game that restarts itself keeps the shell closed
 HELPER_RETRY_S = 60     # how often Start, search and the like are closed again
 MAX_RETURNS = 5         # then Explorer is left open for the rest of the game
+CLOSE_WAIT_S = 15       # Explorer can take a while to end when a game is loading
+MAX_FAILS = 3           # closes in a row that did nothing, before giving up
 OPEN_WAIT_S = 15
 MAX_UNREAD = 3
 OPEN_RETRY_S = 60
@@ -233,6 +235,8 @@ class Keeper:
         self._gone = None           # when it was first missing
         self._closes = 0            # times Explorer was closed for this game
         self._last_close = None
+        self._fails = 0             # closes in a row that left the taskbar up
+        self._ending = frozenset()  # told to end, still listed
         self._leave_open = False    # for the rest of this game
         self._waiting_copy = False
         self._hidden = frozenset()  # hidden copy windows at the last look
@@ -329,7 +333,8 @@ class Keeper:
             self._next_open = now + OPEN_RETRY_S
 
     def _close(self, processes, now):
-        pids = shell_pids(processes)
+        self._ending &= {pid for pid, _ in processes}
+        pids = {pid: name for pid, name in shell_pids(processes).items() if pid not in self._ending}
         explorer = {pid for pid, name in pids.items() if name == "explorer"}
         if not pids or (not explorer and self._last_close is not None
                         and now - self._last_close < HELPER_RETRY_S):
@@ -349,14 +354,33 @@ class Keeper:
         self._last_close = now
         if not explorer:
             return
-        time.sleep(2)
-        if explorer & {pid for pid, _ in proc.snapshot()}:
-            self._give_up("Explorer didn't close; leaving it open")
+        left = self._wait_for_end(explorer)
+        if left and taskbar_open():
+            self._closes -= 1
+            self._fails += 1
+            if self._fails >= MAX_FAILS:
+                self._give_up("Explorer didn't close; leaving it open")
+            return                  # the next poll tries again
+        self._fails, self._ending = 0, left
+        if left:
+            self.log("  Closed Explorer; it's still finishing" + OK)
         elif self._closes == 1:
             freed = (available_bytes() - before) / GB
             self.log(f"  Closed Explorer: {'+' if freed >= 0 else ''}{freed:.2f} GB RAM available" + OK)
         else:
             self.log("  Explorer came back; closed it again" + OK)
+
+    @staticmethod
+    def _wait_for_end(pids) -> frozenset:
+        """Those of `pids` that still run after CLOSE_WAIT_S. Not cut short by
+        stop(), which must not see an Explorer that's about to end."""
+        left = frozenset(pids)
+        for _ in range(CLOSE_WAIT_S * 2):
+            time.sleep(0.5)
+            left &= {pid for pid, _ in proc.snapshot()}
+            if not left:
+                break
+        return left
 
     def _copying(self, explorer) -> bool:
         """Whether closing Explorer now could cut a copy off. A hidden window

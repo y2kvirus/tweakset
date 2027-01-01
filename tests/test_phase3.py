@@ -10,7 +10,7 @@ import pytest
 
 from tests.conftest import FakeJournalModule, FakeResult, Recorder
 from gamemode import cli
-from gamemode.core import autostart, hotkey, instance, library, orchestrator, proc, safety
+from gamemode.core import autostart, hotkey, instance, library, orchestrator, proc, safety, watcher
 from gamemode.core.journal import Journal
 from gamemode.core.module import Module
 from gamemode.core.profiles import ProfileStore
@@ -221,7 +221,7 @@ SETTINGS = {"watcher": {"enabled": True, "restore_on_exit": True, "exit_grace_s"
 
 @pytest.fixture
 def w():
-    return Watcher(clock=Clock())
+    return Watcher(clock=Clock(), path_of=lambda pid: r"D:\Games\New\New.exe")
 
 
 def tick(w, procs, active=False, active_profile="base", settings=SETTINGS, fg=None):
@@ -372,6 +372,74 @@ def test_a_full_screen_app_becomes_the_game_and_its_exit_restores(w):
 
 def test_a_listed_app_comes_first(w):
     assert play(w, procs=["old.exe"]) == [] and w.games == {}
+
+
+def test_a_listed_game_after_a_wrong_guess_still_ends_the_session(w):
+    assert play(w, "Chat.exe") == [("game", "Chat.exe")]
+    assert heavy_tick(w, ["Chat.exe", "old.exe"]) == []
+    assert w.games == {} and w.session.names == {"old": "old.exe"}
+    assert play(w, "old.exe", procs=["Chat.exe"]) == []
+    assert heavy_tick(w, ["Chat.exe"]) == []
+    (kind, session), = heavy_tick(w, ["Chat.exe"], step=11)
+    assert kind == "ended" and session.label() == "old.exe"
+
+
+def test_a_second_app_mid_game_does_not_join(w):
+    play(w)
+    assert play(w, "Chat.exe", procs=["New.exe"]) == [] and list(w.games) == ["new"]
+    assert heavy_tick(w, ["Chat.exe"]) == []
+    assert heavy_tick(w, ["Chat.exe"], step=11)[0][0] == "ended"
+
+
+@pytest.mark.parametrize("path", [r"C:\Windows\SystemApps\Microsoft.LockApp_x\LockApp.exe",
+                                  r"C:\WINDOWS\System32\Bubbles.scr", None])
+def test_the_lock_screen_is_not_a_game(w, monkeypatch, path):
+    monkeypatch.setenv("SystemRoot", r"C:\Windows")
+    w.path_of = lambda pid: path
+    assert play(w, "LockApp.exe") == [] and w.games == {}
+
+
+def test_a_game_on_a_protected_profile_is_not_taken(w):
+    assert play(w, "shooter.exe") == [] and w.games == {}       # Gaming lists it
+
+
+def test_names_the_user_protects_are_not_taken(w):
+    safety.set_extras(protected=["New.exe"])
+    try:
+        assert play(w) == []
+        safety.set_extras(never_touch=["New.exe"])
+        assert play(w) == []
+    finally:
+        safety.set_extras()
+    safety.set_library(["New.exe"])
+    assert play(w) == [("game", "New.exe")]     # the Games scan only says it's a game
+
+
+def test_everyday_apps_are_on_the_default_ignore_list(w):
+    from gamemode.core.config import APP_DEFAULTS
+    settings = dict(SETTINGS, fullscreen_trigger=APP_DEFAULTS["fullscreen_trigger"])
+    for exe in ("brave.exe", "opera.exe", "mpv.exe", "PotPlayerMini64.exe", "Photos.exe", "Discord.exe",
+                "NVIDIA Overlay.exe"):
+        assert play(w, exe, settings=settings) == [], exe
+
+
+def test_a_maximized_window_is_not_full_screen():
+    framed, borderless = 0x15CF0000, 0x94000000
+    assert watcher.is_maximized(1, framed) and watcher.is_maximized(1, watcher.WS_THICKFRAME)
+    assert not watcher.is_maximized(0, framed) and not watcher.is_maximized(1, borderless)
+
+
+def test_turning_on_again_mid_game_skips_disruptive_modules(monkeypatch, logs):
+    class Displays(Module):
+        id, label, disruptive, default_enabled = "displays", "Displays", True, True
+
+        def apply(self, ctx):
+            raise AssertionError("ran mid-game")
+    monkeypatch.setattr(proc, "snapshot", lambda: [proc.ProcEntry(7, "New.exe")])
+    safety.set_running_games(["New.exe"])
+    cfg = {"dry_run": False, "modules": {"displays": {"enabled": True}}, "profile": {"name": "Heavy"}}
+    assert orchestrator.activate(cfg, logs.append, Journal(), modules=[Displays()]) == {"failed": 0}
+    assert any("New.exe is already running" in line for line in logs)
 
 
 @pytest.mark.parametrize("exe", ["firefox.exe", "node.exe", "ollama.exe", "explorer.exe", "Bitwarden.exe"])

@@ -249,6 +249,20 @@ def test_an_unlisted_full_screen_app_is_the_game(pc, keeper, monkeypatch, profil
     assert pc.taskbar and not keeper.closed
 
 
+def test_a_wrong_guess_does_not_keep_explorer_closed(pc, keeper):
+    pc.run("chat.exe")
+    safety.set_running_games(["chat.exe"])
+    after(pc, keeper, 45)
+    assert not pc.taskbar
+    pc.run("mygame.exe")
+    safety.set_running_games([])        # the listed game started, so the guess was wrong
+    after(pc, keeper, 30)
+    assert not pc.taskbar
+    pc.quit("mygame.exe")
+    after(pc, keeper, 30)
+    assert pc.taskbar and "chat.exe" in pc.names()
+
+
 def test_a_new_loader_is_the_game_too(pc, keeper, monkeypatch):
     cfg = _cfg()
     cfg["profile"]["id"] = keeper.profile_id = "heavy-game"

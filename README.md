@@ -33,7 +33,7 @@ These changes last for one session. Tweakset reverts them when you turn it off:
 - Turns off Xbox Game Bar popups and capture, visual effects, and Enhance Pointer Precision
 - Turns off every display except the main one, for a profile you mark **Aggressive** that includes **Main display only**
 - Closes Explorer (the taskbar, desktop, and folder windows), Start, search, taskbar flyouts, and the touch keyboard while your game runs, for a profile you mark **Aggressive** that includes **Close Explorer during the game**. The taskbar and desktop come back after the game, but the folder windows you had open don't. Your keyboard's volume and mute keys keep working in the meantime, without the on-screen volume bar
-- Takes an app that fills the screen for 20 seconds for your game, if none of the profile's own apps run, while a profile you mark **Aggressive** is on. That way, a game or launcher you haven't added yet works too, and everything is undone when it closes. Browsers and video players don't count
+- Takes an app that fills the screen for 20 seconds for your game, if none of the profile's own apps run, while a profile you mark **Aggressive** is on. That way, a game or launcher you haven't added yet works too, and everything is undone when it closes. Parts of Windows and common browsers, video players and chat apps don't count
 - Flushes the DNS cache and logs checks such as free space, VRAM, and the GPU link
 
 These changes stay until you undo them on the **System** screen: power plan settings (USB selective suspend and core parking), global timer resolution, and Ethernet power saving.

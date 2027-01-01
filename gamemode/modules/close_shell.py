@@ -244,7 +244,8 @@ class Keeper:
         now = self.clock()
         processes = proc.snapshot()
         self.games |= _live_games(self.profile_id)
-        if any(proc.normalize_proc_name(name) in self.games for _, name in processes):
+        games = self.games | safety.running_games()     # a wrong guess is taken back, so it isn't kept
+        if any(proc.normalize_proc_name(name) in games for _, name in processes):
             self._gone = None
             if self._seen is None:
                 self._seen = now
@@ -403,12 +404,11 @@ def follow(get_cfg) -> None:
 
 def _live_games(profile_id) -> frozenset:
     """The profile's apps now: a new loader may have appeared in its game
-    folder, or the user added one, since activation. And the full-screen app
-    the watcher took for the game."""
+    folder, or the user added one, since activation."""
     cfg = _live_cfg() if _live_cfg else None
     if not cfg or (cfg.get("profile") or {}).get("id") != profile_id:
-        return safety.running_games()
-    return safety.normalize_names(games_of(cfg)) | safety.running_games()
+        return frozenset()
+    return safety.normalize_names(games_of(cfg))
 
 
 def _turned_off(profile_id) -> bool:

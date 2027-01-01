@@ -33,9 +33,16 @@ APP_DEFAULTS = {
                 "exit_grace_s": 10, "deadman_hours": 6},
     # Foreground window covering its whole monitor for min_seconds, from an
     # app no profile matches. Off by default: fullscreen video would trigger it.
+    # min_seconds and ignore also decide which unlisted app an aggressive
+    # profile that's on takes for the game.
     "fullscreen_trigger": {"enabled": False, "profile": BASE, "min_seconds": 20,
                            "ignore": ["explorer.exe", "firefox.exe", "chrome.exe", "msedge.exe",
-                                      "ApplicationFrameHost.exe", "vlc.exe", "mpc-hc64.exe"]},
+                                      "brave.exe", "opera.exe", "vivaldi.exe", "zen.exe", "librewolf.exe",
+                                      "ApplicationFrameHost.exe", "vlc.exe", "mpc-hc64.exe", "mpc-be64.exe",
+                                      "mpv.exe", "PotPlayerMini64.exe", "Microsoft.Media.Player.exe",
+                                      "Video.UI.exe", "Photos.exe", "Microsoft.Photos.exe", "Plex.exe",
+                                      "Discord.exe", "Slack.exe", "ms-teams.exe", "Zoom.exe", "Spotify.exe",
+                                      "obs64.exe", "steamwebhelper.exe", "NVIDIA Overlay.exe"]},
     # One-time profile upgrades already applied (profiles.UPGRADES).
     "profile_upgrades": [],
     # settings.json layout: 2 = only values that differ from the defaults and

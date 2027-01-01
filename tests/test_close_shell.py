@@ -219,16 +219,34 @@ def test_a_copy_that_is_just_starting_counts(pc, keeper, monkeypatch):
 
 def test_an_empty_game_folder_still_waits_for_the_game(pc, logs, monkeypatch):
     cfg = _cfg(games=())
-    cfg["profile"].update(id="heavy-game", match_folders=[r"C:\Games\MyLoader"])
+    cfg["profile"].update(id="heavy-game", match_executables=[])
     monkeypatch.setattr(close_shell, "_live_cfg", lambda: cfg)
     orchestrator.activate(cfg, logs.append, Journal(), modules=[CloseShell()])
-    assert any("Explorer closes 30 s after the game starts" in line for line in logs)
+    assert any("Explorer closes 30 s after a full-screen app starts" in line for line in logs)
     k = close_shell._keeper
     k.clock, k._stop.wait = (lambda: pc.now), (lambda seconds=None: False)
     cfg["profile"]["match_executables"] = ["newloader.exe"]
     pc.run("newloader.exe")
     after(pc, k, 45)
     assert "explorer.exe" in pc.ended
+
+
+@pytest.mark.parametrize("profile_id", ["heavy-game", "another"])    # also after picking another profile
+def test_an_unlisted_full_screen_app_is_the_game(pc, keeper, monkeypatch, profile_id):
+    cfg = _cfg()
+    cfg["profile"]["id"] = "heavy-game"
+    keeper.profile_id = profile_id
+    monkeypatch.setattr(close_shell, "_live_cfg", lambda: cfg)
+    pc.run("newgame.exe")
+    after(pc, keeper, 60)
+    assert pc.ended == []
+    safety.set_running_games(["NewGame.exe"])       # the watcher took it for the game
+    after(pc, keeper, 45)
+    assert not pc.taskbar
+    safety.set_running_games([])
+    pc.quit("newgame.exe")
+    after(pc, keeper, 30)
+    assert pc.taskbar and not keeper.closed
 
 
 def test_a_new_loader_is_the_game_too(pc, keeper, monkeypatch):
@@ -485,7 +503,7 @@ def test_activate_waits_and_restore_opens(pc, logs):
     j, m = Journal(), CloseShell()
     orchestrator.activate(_cfg(), logs.append, j, modules=[m])
     assert pc.ended == [] and [e["module_id"] for e in j.session_entries] == ["close_shell"]
-    assert any("Explorer closes 30 s after mygame.exe starts" in line for line in logs)
+    assert any("Explorer closes 30 s after mygame.exe or another full-screen app starts" in line for line in logs)
     k = close_shell._keeper
     k.clock, k._stop.wait = (lambda: pc.now), (lambda seconds=None: False)
     pc.run("mygame.exe")
@@ -515,8 +533,7 @@ def test_restore_without_a_keeper_opens_explorer(pc, logs):
     assert pc.opened == 1 and j.session_entries == []
 
 
-@pytest.mark.parametrize("cfg", [_cfg(aggressive=False), _cfg(games=()), _cfg(dry_run=True),
-                                 _cfg(games=("ollama.exe", "llama-server.exe"))])
+@pytest.mark.parametrize("cfg", [_cfg(aggressive=False), _cfg(dry_run=True)])
 def test_no_keeper_when_it_should_not_run(pc, logs, cfg):
     j = Journal()
     orchestrator.activate(cfg, logs.append, j, modules=[CloseShell()])
@@ -525,6 +542,12 @@ def test_no_keeper_when_it_should_not_run(pc, logs, cfg):
 
 def test_a_local_ai_server_is_not_the_game(pc, logs):
     assert close_shell.games_of(_cfg(games=("ollama.exe", "mygame.exe"))) == ["mygame.exe"]
+    orchestrator.activate(_cfg(games=("ollama.exe",)), logs.append, Journal(), modules=[CloseShell()])
+    k = close_shell._keeper
+    k.clock, k._stop.wait = (lambda: pc.now), (lambda seconds=None: False)
+    pc.run("ollama.exe")
+    after(pc, k, 90)
+    assert pc.ended == []
 
 
 def test_never_touch_explorer_skips_it(pc, logs):

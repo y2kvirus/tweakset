@@ -10,7 +10,7 @@ import pytest
 
 from tests.conftest import FakeJournalModule, FakeResult, Recorder
 from gamemode import cli
-from gamemode.core import autostart, hotkey, instance, library, orchestrator, proc
+from gamemode.core import autostart, hotkey, instance, library, orchestrator, proc, safety
 from gamemode.core.journal import Journal
 from gamemode.core.module import Module
 from gamemode.core.profiles import ProfileStore
@@ -342,6 +342,67 @@ def test_deadman_works_even_with_watcher_off(w):
 
 
 FS_ON = dict(SETTINGS, fullscreen_trigger=dict(SETTINGS["fullscreen_trigger"], enabled=True))
+
+
+# -- an unlisted full-screen app is an aggressive profile's game ------------------------
+
+HEAVY = [("heavy", {"name": "Heavy", "match_executables": ["old.exe"], "aggressive": True}), *PROFILES]
+
+
+def heavy_tick(w, procs, fg=None, active=True, profiles=HEAVY, settings=SETTINGS, step=3):
+    w.clock.t += step
+    entries = [(i + 100, n) for i, n in enumerate(procs)]
+    fg = next(((p, n) for p, n in entries if n == fg), None)
+    return w.tick(entries, profiles, settings, active, profiles[0][0], fg)
+
+
+def play(w, exe="New.exe", procs=(), seconds=60, **kw):
+    return [e for _ in range(seconds // 3) for e in heavy_tick(w, [*procs, exe], exe, **kw)]
+
+
+def test_a_full_screen_app_becomes_the_game_and_its_exit_restores(w):
+    assert play(w, seconds=18) == []
+    assert play(w, seconds=9) == [("game", "New.exe")]
+    assert w.session.seen and "New.exe" in w.session.label()
+    assert heavy_tick(w, ["New.exe"], step=9 * 3600) == []      # played for long, not in front: no dead-man
+    assert heavy_tick(w, []) == [] and w.games == {}
+    (kind, _), = heavy_tick(w, [], step=11)
+    assert kind == "ended"
+
+
+def test_a_listed_app_comes_first(w):
+    assert play(w, procs=["old.exe"]) == [] and w.games == {}
+
+
+@pytest.mark.parametrize("exe", ["firefox.exe", "node.exe", "ollama.exe", "explorer.exe", "Bitwarden.exe"])
+def test_some_apps_are_never_taken_for_the_game(w, exe):
+    assert play(w, exe) == [] and w.games == {}
+
+
+@pytest.mark.parametrize("change", [{"aggressive": False}, {"anticheat": True}])
+def test_only_an_aggressive_profile_takes_any_game(w, change):
+    assert play(w, profiles=[("heavy", {**HEAVY[0][1], **change})]) == [] and w.games == {}
+
+
+def test_a_full_screen_app_turns_nothing_on(w):
+    assert play(w, active=False) == []
+
+
+def test_turning_off_mid_game_keeps_the_game_protected(w):
+    play(w)
+    assert heavy_tick(w, ["New.exe"], "New.exe", active=False, settings=FS_ON) == []     # and isn't offered
+    assert play(w, active=False, settings=FS_ON) == [] and list(w.games) == ["new"]
+    assert heavy_tick(w, ["New.exe"]) == [] and "new" in w.session.names      # on again: known at once
+
+
+def test_the_game_is_left_alone_while_it_runs():
+    assert not safety.is_exempt("New.exe")
+    safety.set_running_games(["New.exe"])
+    assert safety.is_exempt("new.exe") and safety.untouchable("New.exe")
+    assert 7 in safety.protected_pids([(7, "New.exe")], path_of=lambda pid: None)
+    assert safety.blocked_reason("New.exe") is None     # a saved close target isn't dropped
+    safety.set_running_games([])
+    assert not safety.is_exempt("New.exe")
 
 
 def test_fullscreen_offer_after_min_seconds(w):

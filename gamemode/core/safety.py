@@ -105,6 +105,9 @@ _extras = {"protected": frozenset(), "never_touch": frozenset(), "trim_exempt": 
 _library = {"names": frozenset(), "dirs": ()}
 
 
+# Unlisted full-screen apps the watcher took for the game (set_running_games).
+_running = {"names": frozenset()}
+
 # Game folders on any profile's app list, as path parts (set_profile_folders).
 _profile_folders = {"parts": ()}
 
@@ -146,6 +149,17 @@ def set_library(names=(), install_dirs=()) -> None:
     """Executables and install folders from the Games tab scan (R2)."""
     _library["names"] = normalize_names(names)
     _library["dirs"] = tuple(os.path.normcase(d).rstrip("\\") + "\\" for d in install_dirs if d)
+
+
+def set_running_games(names) -> None:
+    """Apps an aggressive session took for the game because they fill the
+    screen. Exempt like any running game until they exit. Not in
+    blocked_reason: that would strip a saved close target from a profile."""
+    _running["names"] = normalize_names(names)
+
+
+def running_games() -> frozenset:
+    return _running["names"]
 
 
 def part_matches(name: str, pattern: str) -> bool:
@@ -197,7 +211,8 @@ def is_protected_game(name: str) -> bool:
 
 
 def is_exempt(name: str) -> bool:
-    return bool(EXEMPT_PROCESS_PATTERN.match(name or "")) or is_protected_game(name)
+    return (bool(EXEMPT_PROCESS_PATTERN.match(name or "")) or is_protected_game(name)
+            or proc.normalize_proc_name(os.path.basename(name or "").strip()) in _running["names"])
 
 
 def is_trim_exempt(name: str) -> bool:

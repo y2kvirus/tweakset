@@ -212,7 +212,8 @@ class ProfileScreen(Screen):
             lines.append(option_row("Aggressive", "on" if self.aggressive else "off",
                                     term.Act(lambda: self._toggle("aggressive")), cols, on=self.aggressive))
             lines.extend(note("Can close password managers you add from [3] Discover and use Main display "
-                              "only. Off while a game service runs.", cols))
+                              "only. While it's on, an unlisted app that fills the screen counts as the game. "
+                              "Off while a game service runs.", cols))
         lines.append(option_row("Activate automatically", "on" if self.auto else "off",
                                 term.Act(lambda: self._toggle("auto")), cols, on=self.auto))
         lines.extend(note("Activates without asking when a matched app starts. Apps it closes reopen "

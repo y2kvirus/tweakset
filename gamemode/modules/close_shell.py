@@ -11,7 +11,8 @@ of adding a target.
 The user starts the game from the taskbar or desktop, so activation closes
 nothing. It starts a Keeper, a thread that polls process names and
 
-- closes the shell START_DELAY_S after one of the profile's apps appears,
+- closes the shell START_DELAY_S after one of the profile's apps appears, or
+  the watcher takes an unlisted full-screen app for the game,
 - closes it again if Windows brings it back (at most MAX_RETURNS times),
 - opens Explorer again EXIT_GRACE_S after the last of those apps is gone.
   This doesn't depend on the watcher setting: without a taskbar or a tray
@@ -402,11 +403,12 @@ def follow(get_cfg) -> None:
 
 def _live_games(profile_id) -> frozenset:
     """The profile's apps now: a new loader may have appeared in its game
-    folder, or the user added one, since activation."""
+    folder, or the user added one, since activation. And the full-screen app
+    the watcher took for the game."""
     cfg = _live_cfg() if _live_cfg else None
     if not cfg or (cfg.get("profile") or {}).get("id") != profile_id:
-        return frozenset()
-    return safety.normalize_names(games_of(cfg))
+        return safety.running_games()
+    return safety.normalize_names(games_of(cfg)) | safety.running_games()
 
 
 def _turned_off(profile_id) -> bool:
@@ -465,17 +467,13 @@ class CloseShell(Module):
 
     def apply(self, ctx):
         games = games_of(ctx.cfg)
-        folders = (ctx.cfg.get("profile") or {}).get("match_folders")
-        if not games and not folders:
-            ctx.log("  Explorer stays open: add the game to this profile first" + SKIP)
-            return
         if not taskbar_open():
             ctx.log("  Explorer isn't running" + SKIP)
             return
         if not safety.shell_closable("explorer"):
             ctx.log("  Explorer stays open: it's on a never-touch list" + SKIP)
             return
-        names = " or ".join(games) or "the game"     # its folder has no program yet
+        names = " or ".join([*games, "another full-screen app"]) if games else "a full-screen app"
         if ctx.dry_run:
             ctx.log(f"  [dry run] would close Explorer while {names} runs" + WOULD)
             ctx.preview("Explorer, Start and search", "open", "closed while the game runs")

@@ -10,7 +10,7 @@ import pytest
 
 from tests.conftest import FakeJournalModule, FakeResult, Recorder
 from gamemode import cli
-from gamemode.core import autostart, hotkey, instance, library, orchestrator, proc
+from gamemode.core import autostart, hotkey, instance, library, orchestrator, proc, safety, watcher
 from gamemode.core.journal import Journal
 from gamemode.core.module import Module
 from gamemode.core.profiles import ProfileStore
@@ -221,7 +221,7 @@ SETTINGS = {"watcher": {"enabled": True, "restore_on_exit": True, "exit_grace_s"
 
 @pytest.fixture
 def w():
-    return Watcher(clock=Clock())
+    return Watcher(clock=Clock(), path_of=lambda pid: r"D:\Games\New\New.exe")
 
 
 def tick(w, procs, active=False, active_profile="base", settings=SETTINGS, fg=None):
@@ -342,6 +342,173 @@ def test_deadman_works_even_with_watcher_off(w):
 
 
 FS_ON = dict(SETTINGS, fullscreen_trigger=dict(SETTINGS["fullscreen_trigger"], enabled=True))
+
+
+# -- an unlisted full-screen app is an aggressive profile's game ------------------------
+
+HEAVY = [("heavy", {"name": "Heavy", "match_executables": ["old.exe"], "aggressive": True}), *PROFILES]
+
+
+def heavy_tick(w, procs, fg=None, active=True, profiles=HEAVY, settings=SETTINGS, step=3):
+    w.clock.t += step
+    entries = [(i + 100, n) for i, n in enumerate(procs)]
+    fg = next(((p, n) for p, n in entries if n == fg), None)
+    return w.tick(entries, profiles, settings, active, profiles[0][0], fg)
+
+
+def play(w, exe="New.exe", procs=(), seconds=60, **kw):
+    return [e for _ in range(seconds // 3) for e in heavy_tick(w, [*procs, exe], exe, **kw)]
+
+
+def test_a_full_screen_app_becomes_the_game_and_its_exit_restores(w):
+    assert play(w, seconds=18) == []
+    assert play(w, seconds=9) == [("game", "New.exe")]
+    assert w.session.seen and "New.exe" in w.session.label()
+    assert heavy_tick(w, ["New.exe"], step=9 * 3600) == []      # played for long, not in front: no dead-man
+    assert heavy_tick(w, []) == [] and w.games == {}
+    (kind, _), = heavy_tick(w, [], step=11)
+    assert kind == "ended"
+
+
+def test_a_listed_app_comes_first(w):
+    assert play(w, procs=["old.exe"]) == [] and w.games == {}
+
+
+def test_a_listed_game_after_a_wrong_guess_still_ends_the_session(w):
+    assert play(w, "Chat.exe") == [("game", "Chat.exe")]
+    assert heavy_tick(w, ["Chat.exe", "old.exe"]) == []
+    assert w.game is None and w.session.names == {"old": "old.exe"}
+    assert play(w, "old.exe", procs=["Chat.exe"]) == []
+    assert heavy_tick(w, ["Chat.exe"]) == []
+    (kind, session), = heavy_tick(w, ["Chat.exe"], step=11)
+    assert kind == "ended" and session.label() == "old.exe"
+
+
+def test_a_launcher_hands_over_to_the_game(w):
+    assert play(w, "Launcher.exe") == [("game", "Launcher.exe")]
+    assert heavy_tick(w, ["Launcher.exe", "New.exe"], "New.exe") == []
+    events = [e for _ in range(20) for e in heavy_tick(w, ["New.exe"], "New.exe")]     # the launcher closed
+    assert events == [("game", "New.exe")] and "launcher" not in w.session.names
+    assert heavy_tick(w, []) == []
+    assert heavy_tick(w, [], step=11)[0][0] == "ended"
+
+
+def test_the_last_app_to_fill_the_screen_is_the_game(w):
+    play(w, "Chat.exe")
+    assert play(w, procs=["Chat.exe"]) == [("game", "New.exe")]         # the first was a wrong guess
+    assert play(w, "Chat.exe", procs=["New.exe"], seconds=15) == []     # a short look mid-game
+    assert w.game == "new"
+    assert play(w, "Chat.exe", procs=["New.exe"]) == [("game", "Chat.exe")]
+    assert set(w.games) == {"chat", "new"}                              # both stay protected
+    assert play(w, procs=["Chat.exe"]) == [("game", "New.exe")]         # back in the game
+    assert heavy_tick(w, ["Chat.exe"]) == []
+    assert heavy_tick(w, ["Chat.exe"], step=11)[0][0] == "ended"
+
+
+def test_a_listed_app_that_opens_briefly_does_not_end_an_unlisted_game(w):
+    play(w)
+    assert play(w, procs=["old.exe"], seconds=9) == [] and w.game is None
+    assert play(w) == [("game", "New.exe")]     # no "ended" while it fills the screen
+    assert heavy_tick(w, []) == []
+    assert heavy_tick(w, [], step=11)[0][0] == "ended"
+
+
+def test_the_game_may_start_again_before_the_session_ends(w):
+    play(w)
+    assert heavy_tick(w, []) == [] and heavy_tick(w, ["New.exe"]) == []
+    assert w.game == "new" and "new" in w.games and heavy_tick(w, ["New.exe"], step=60) == []
+    assert heavy_tick(w, [], active=False) == [] and w.game is None
+
+
+def test_leaving_full_screen_lets_the_session_end(w):
+    play(w, "old.exe")
+    assert play(w, seconds=15) == [] and w.game_starting()
+    assert heavy_tick(w, ["New.exe"]) == [] and not w.game_starting()     # one missed check isn't the end
+    assert play(w, seconds=15) == []
+    assert heavy_tick(w, ["New.exe"]) == []
+    assert heavy_tick(w, ["New.exe"], step=11)[0][0] == "ended"
+
+
+@pytest.mark.parametrize("path", [r"C:\Windows\SystemApps\Microsoft.LockApp_x\LockApp.exe",
+                                  r"C:\WINDOWS\System32\Bubbles.scr", None])
+def test_the_lock_screen_is_not_a_game(w, monkeypatch, path):
+    monkeypatch.setenv("SystemRoot", r"C:\Windows")
+    w.path_of = lambda pid: path
+    assert play(w, "LockApp.exe") == [] and w.games == {}
+
+
+def test_a_game_on_a_protected_profile_is_not_taken(w):
+    assert play(w, "shooter.exe") == [] and w.games == {}       # Gaming lists it
+
+
+def test_names_the_user_protects_are_not_taken(w):
+    safety.set_extras(protected=["New.exe"])
+    try:
+        assert play(w) == []
+        safety.set_extras(never_touch=["New.exe"])
+        assert play(w) == []
+    finally:
+        safety.set_extras()
+    safety.set_library(["New.exe"])
+    assert play(w) == [("game", "New.exe")]     # the Games scan only says it's a game
+
+
+def test_everyday_apps_are_on_the_default_ignore_list(w):
+    from gamemode.core.config import APP_DEFAULTS
+    settings = dict(SETTINGS, fullscreen_trigger=APP_DEFAULTS["fullscreen_trigger"])
+    for exe in ("brave.exe", "opera.exe", "mpv.exe", "PotPlayerMini64.exe", "Photos.exe", "Discord.exe",
+                "NVIDIA Overlay.exe"):
+        assert play(w, exe, settings=settings) == [], exe
+
+
+def test_a_maximized_window_is_not_full_screen():
+    framed, borderless = 0x15CF0000, 0x94000000
+    assert watcher.is_maximized(1, framed) and watcher.is_maximized(1, watcher.WS_THICKFRAME)
+    assert not watcher.is_maximized(0, framed) and not watcher.is_maximized(1, borderless)
+
+
+def test_turning_on_again_mid_game_skips_disruptive_modules(monkeypatch, logs):
+    class Displays(Module):
+        id, label, disruptive, default_enabled = "displays", "Displays", True, True
+
+        def apply(self, ctx):
+            raise AssertionError("ran mid-game")
+    monkeypatch.setattr(proc, "snapshot", lambda: [proc.ProcEntry(7, "New.exe")])
+    safety.set_running_games(["New.exe"], "New.exe")
+    cfg = {"dry_run": False, "modules": {"displays": {"enabled": True}}, "profile": {"name": "Heavy"}}
+    assert orchestrator.activate(cfg, logs.append, Journal(), modules=[Displays()]) == {"failed": 0}
+    assert any("New.exe is already running" in line for line in logs)
+
+
+@pytest.mark.parametrize("exe", ["firefox.exe", "node.exe", "ollama.exe", "explorer.exe", "Bitwarden.exe"])
+def test_some_apps_are_never_taken_for_the_game(w, exe):
+    assert play(w, exe) == [] and w.games == {}
+
+
+@pytest.mark.parametrize("change", [{"aggressive": False}, {"anticheat": True}])
+def test_only_an_aggressive_profile_takes_any_game(w, change):
+    assert play(w, profiles=[("heavy", {**HEAVY[0][1], **change})]) == [] and w.games == {}
+
+
+def test_a_full_screen_app_turns_nothing_on(w):
+    assert play(w, active=False) == []
+
+
+def test_turning_off_mid_game_keeps_the_game_protected(w):
+    play(w)
+    assert heavy_tick(w, ["New.exe"], "New.exe", active=False, settings=FS_ON) == []     # and isn't offered
+    assert play(w, active=False, settings=FS_ON) == [] and list(w.games) == ["new"]
+    assert heavy_tick(w, ["New.exe"]) == [] and "new" in w.session.names      # on again: known at once
+
+
+def test_the_game_is_left_alone_while_it_runs():
+    assert not safety.is_exempt("New.exe")
+    safety.set_running_games(["New.exe"])
+    assert safety.is_exempt("new.exe") and safety.untouchable("New.exe")
+    assert 7 in safety.protected_pids([(7, "New.exe")], path_of=lambda pid: None)
+    assert safety.blocked_reason("New.exe") is None     # a saved close target isn't dropped
+    safety.set_running_games([])
+    assert not safety.is_exempt("New.exe")
 
 
 def test_fullscreen_offer_after_min_seconds(w):

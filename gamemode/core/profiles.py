@@ -408,7 +408,6 @@ class ProfileStore:
             "params": params,
             "power_plan": plan,
             "match_executables": gamefolder.names(own.get("match_executables")),
-            "match_folders": gamefolder.patterns(own.get("match_executables")),
             "anticheat": bool(own.get("anticheat")),
             "aggressive": bool(own.get("aggressive")) and not own.get("anticheat"),
             "auto_activate": bool(own.get("auto_activate")),

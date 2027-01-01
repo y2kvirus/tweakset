@@ -20,7 +20,7 @@ from PIL import Image
 
 from gamemode import __version__, cli
 from gamemode.core import (autostart, closeplan, frametimes, history, hotkey, instance, logfmt, machine, memory,
-                           orchestrator, paths, proc, registry, session, stats, watcher)
+                           orchestrator, paths, proc, registry, safety, session, stats, watcher)
 from gamemode.core.autostart import set_start_with_windows
 from gamemode.core import config
 from gamemode.core.config import APP_DEFAULTS, bootstrap, effective_config, save_settings
@@ -1037,7 +1037,7 @@ class App(Shell, ctk.CTk):
             if not self.busy:
                 procs = proc.snapshot()  # names + PIDs only (rule 1)
                 fg = None
-                if self.cfg.get("fullscreen_trigger", {}).get("enabled") and not self._is_active():
+                if self._is_active() or self.cfg.get("fullscreen_trigger", {}).get("enabled"):
                     fg = watcher.foreground_fullscreen(procs)
                 profiles = [(s, {**self.store.profiles[s], "match_executables": self.store.match_names(s)})
                             for s in self._watch_order()]
@@ -1048,6 +1048,8 @@ class App(Shell, ctk.CTk):
                     self.reload_active_profile()     # a game folder has other programs now
                 events = self.watcher.tick(procs, profiles, self.cfg, self._is_active(),
                                            self.cfg["active_profile"], fg)
+                # Before anything acts on an event.
+                safety.set_running_games(self.watcher.games, self.watcher.game, self.watcher.game_starting())
                 for event in events:
                     self._on_watch_event(*event)
             self._watch_error = None
@@ -1067,6 +1069,8 @@ class App(Shell, ctk.CTk):
         elif kind == "withdrawn":
             self._hide_offer()
             self._append_log(f"Offer for {data.exe} withdrawn.")
+        elif kind == "game":
+            self._append_log(f"{data} fills the screen: treating it as the game.")
         elif kind == "ended":
             self._append_log(f"{data.label()} exited: restoring Normal Mode.")
             self._do_restore()

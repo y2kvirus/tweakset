@@ -105,6 +105,9 @@ _extras = {"protected": frozenset(), "never_touch": frozenset(), "trim_exempt": 
 _library = {"names": frozenset(), "dirs": ()}
 
 
+# Unlisted full-screen apps the watcher took for the game (set_running_games).
+_running = {"names": frozenset(), "game": frozenset(), "starting": False}
+
 # Game folders on any profile's app list, as path parts (set_profile_folders).
 _profile_folders = {"parts": ()}
 
@@ -146,6 +149,26 @@ def set_library(names=(), install_dirs=()) -> None:
     """Executables and install folders from the Games tab scan (R2)."""
     _library["names"] = normalize_names(names)
     _library["dirs"] = tuple(os.path.normcase(d).rstrip("\\") + "\\" for d in install_dirs if d)
+
+
+def set_running_games(names, game=None, starting=False) -> None:
+    """names: unlisted apps an aggressive session took for the game because
+    they filled the screen, exempt like any running game until they exit.
+    game: the one that counts as the game now. starting: another app may be
+    about to take its place. Not in blocked_reason: that would strip a saved
+    close target from a profile."""
+    _running["names"] = normalize_names(names)
+    _running["game"] = normalize_names([game] if game else ())
+    _running["starting"] = bool(starting)
+
+
+def taken_game() -> frozenset:
+    """The name of the unlisted app that counts as the game now, if any."""
+    return _running["game"]
+
+
+def game_starting() -> bool:
+    return _running["starting"]
 
 
 def part_matches(name: str, pattern: str) -> bool:
@@ -196,8 +219,24 @@ def is_protected_game(name: str) -> bool:
     return base in _extras["protected"] or base in _library["names"]
 
 
+def may_be_taken_for_the_game(name: str) -> bool:
+    """Whether an unlisted full-screen app may count as an aggressive
+    session's game: nothing exempt or blocked, nor a name the pack or the user
+    protects. A game the Games scan found may."""
+    base = proc.normalize_proc_name(os.path.basename(name or "").strip())
+    if EXEMPT_PROCESS_PATTERN.match(name or "") or base in _extras["protected"] or base in _extras["never_touch"]:
+        return False
+    return base in _library["names"] or blocked_reason(name) is None
+
+
+def is_windows_path(path) -> bool:
+    root = os.path.normcase(os.environ.get("SystemRoot", r"C:\Windows")).rstrip("\\") + "\\"
+    return os.path.normcase(path or "").startswith(root)
+
+
 def is_exempt(name: str) -> bool:
-    return bool(EXEMPT_PROCESS_PATTERN.match(name or "")) or is_protected_game(name)
+    return (bool(EXEMPT_PROCESS_PATTERN.match(name or "")) or is_protected_game(name)
+            or proc.normalize_proc_name(os.path.basename(name or "").strip()) in _running["names"])
 
 
 def is_trim_exempt(name: str) -> bool:
@@ -246,10 +285,13 @@ def protected_pids(processes=None, names=(), path_of=None) -> frozenset:
 
 
 def running_game(processes=None, path_of=None):
-    """Name of a running game found by name (pack, games scan) or by its
-    library folder, or None. Handle-free: names and image paths only."""
+    """Name of a running game found by name (pack, games scan, taken for the
+    game) or by its library folder, or None. Handle-free: names and image
+    paths only."""
     path_of = path_of or proc.image_path
     for pid, name in (proc.snapshot() if processes is None else processes):
+        if proc.normalize_proc_name(name) in _running["game"]:
+            return name
         if is_exempt(name):
             continue
         if is_protected_game(name):

@@ -11,6 +11,10 @@ tick() returns events; the app decides what to do with them:
                           enough): ask, or activate if the profile opts in
   ("withdrawn", Offer)    the offered app exited, or Tweakset was turned on
                           another way, before anyone answered
+  ("game", exe)           an aggressive profile is on, none of its apps run and
+                          this app has filled the screen for min_seconds: it
+                          counts as the session's game until it exits, or a
+                          listed app or another full-screen one takes its place
   ("ended", Session)      the session's matched app ran and has now been gone
                           for exit_grace_s: restore
   ("deadman", Session)    Tweakset has been on deadman_hours with no matched
@@ -32,7 +36,7 @@ from ctypes import wintypes
 from dataclasses import dataclass
 from typing import Optional
 
-from gamemode.core import proc
+from gamemode.core import proc, safety
 
 
 def never_trigger() -> frozenset:
@@ -77,14 +81,17 @@ REOPEN_GRACE_S = 60     # how long a reopened app may take to appear
 
 
 class Watcher:
-    def __init__(self, clock=time.monotonic):
+    def __init__(self, clock=time.monotonic, path_of=None):
         self.clock = clock
+        self.path_of = path_of or (lambda pid: proc.image_path(pid))    # takes no process handle
         self.session: Optional[Session] = None
         self.pending: Optional[Offer] = None
         self._offered = {}       # key -> Offer or None (suppressed); cleared when the app exits
         self._fs = None          # (pid, since) of the current fullscreen candidate
         self._reopened = {}      # normalized name -> until when its start is ours
         self._expect = {}        # extra session names for the next session (fullscreen trigger)
+        self.game = None         # normalized name of the full-screen app taken for the game
+        self.games = {}          # normalized name -> name of every app taken so far that still runs
 
     # -- answers from the app ---------------------------------------------------
     def accept(self) -> Optional[Offer]:
@@ -147,19 +154,38 @@ class Watcher:
                 self._offered.setdefault(("process", norm), None)
             del self._reopened[norm]
 
+        self.games = {n: exe for n, exe in self.games.items() if n in running}
+        if self.game not in running and (not active or self.session is None):
+            self.game = None        # kept during the session: it may start again
+        elif self.game in running:
+            self.games.setdefault(self.game, running[self.game])
         if active:
             if self.pending is not None:
                 events.append(("withdrawn", self.pending))
                 self.pending = None
             # Apps already running while Tweakset is on aren't offered later
             # (e.g. after a manual restore mid-game) until they exit and restart.
-            for norm in running.keys() & match_map.keys():
+            for norm in running.keys() & (match_map.keys() | self.games.keys()):
                 self._offered.setdefault(("process", norm), None)
             if self.session is None:
                 self.session = self._new_session(active_profile, by_slug, now)
             else:
                 # A game folder's programs, or the app list, may change meanwhile.
                 self.session.names.update(self._names(by_slug.get(self.session.profile, {})))
+            if self._takes_any_game(by_slug):
+                listed = self._names(by_slug[self.session.profile])
+                if listed.keys() & running.keys():
+                    self._take(None, listed)    # the listed app is the game
+                    self._fs = None
+                else:
+                    exe = self._unlisted_game(foreground, profiles, fs, now)
+                    if exe:
+                        self.games[_norm(exe)] = exe
+                        self._offered.setdefault(("process", _norm(exe)), None)
+                        events.append(("game", exe))
+                    self._take(_norm(exe) if exe else self.game, listed)
+            else:
+                self._fs = None
             events += self._track_session(running, w, now)
         else:
             self.session = None
@@ -188,6 +214,59 @@ class Watcher:
         seen, self._expect = bool(self._expect), {}
         return Session(profile=slug, names=names, started=now, last_seen=now, seen=seen)
 
+    def game_starting(self) -> bool:
+        """Whether an app that may be the session's game fills the screen but
+        hasn't for long enough to be taken."""
+        return self.session is not None and self._fs is not None
+
+    def _takes_any_game(self, by_slug) -> bool:
+        profile = by_slug.get(self.session.profile, {})
+        return bool(profile.get("aggressive")) and not profile.get("anticheat")
+
+    def _take(self, norm, listed):
+        """Make `norm` (or nothing) the session's unlisted game. The app it
+        replaces may run all day, so its exit is no longer waited for."""
+        if self.game and self.game != norm and self.game not in listed:
+            self.session.names.pop(self.game, None)
+        self.game = norm
+        if norm in self.games:
+            self.session.names[norm] = self.games[norm]
+
+    def _unlisted_game(self, foreground, profiles, fs, now):
+        """A full-screen app to take for the game, or None. Launchers change
+        their program names, so an aggressive profile that's already on
+        doesn't need the game on its list. It does when Tweakset is off:
+        turning on for any full-screen app is the fullscreen trigger's job.
+        The last one to fill the screen wins: the first may be a launcher, or
+        a chat app that was never the game."""
+        pid, name = foreground or (None, "")
+        if not foreground or _norm(name) == self.game or not self._may_be_the_game(pid, name, profiles, fs):
+            self._fs = None
+            return None
+        return name if self._held(pid, fs, now) else None
+
+    def _may_be_the_game(self, pid, name, profiles, fs) -> bool:
+        norm = _norm(name)
+        if norm in never_trigger() or norm in {_norm(n) for n in fs.get("ignore", [])}:
+            return False
+        if not safety.may_be_taken_for_the_game(name):
+            return False
+        if any(p.get("anticheat") and norm in self._names(p) for _, p in profiles):
+            return False
+        # The lock screen, screen savers and other parts of Windows.
+        path = self.path_of(pid)
+        return bool(path) and not safety.is_windows_path(path)
+
+    def _held(self, pid, fs, now) -> bool:
+        """Whether this app has filled the screen for min_seconds."""
+        if self._fs is None or self._fs[0] != pid:
+            self._fs = (pid, now)
+            return False
+        if now - self._fs[1] < fs.get("min_seconds", 20):
+            return False
+        self._fs = None
+        return True
+
     def _track_session(self, running, w, now) -> list:
         s = self.session
         present = s.names.keys() & running.keys()
@@ -195,6 +274,9 @@ class Watcher:
             s.seen, s.last_seen, s.missing_since = True, now, None
             return []
         events = []
+        if self._fs is not None:    # an app that may be the game fills the screen: start the grace period over
+            s.missing_since = now
+            return events
         if s.seen and w.get("enabled", True) and w.get("restore_on_exit", True):
             if s.missing_since is None:
                 s.missing_since = now
@@ -235,12 +317,8 @@ class Watcher:
         if norm in match_map or norm in ignore or key in self._offered or ("process", norm) in self._offered:
             self._fs = None
             return None
-        if self._fs is None or self._fs[0] != pid:
-            self._fs = (pid, now)
+        if not self._held(pid, fs, now):
             return None
-        if now - self._fs[1] < fs.get("min_seconds", 20):
-            return None
-        self._fs = None
         slug = fs.get("profile") if fs.get("profile") in by_slug else "base"
         return self._make_offer(slug, by_slug, name, "fullscreen", key)
 
@@ -266,8 +344,12 @@ _u32.GetMonitorInfoW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_MONITORINFO)]
 _u32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
 _u32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
 _u32.IsWindowVisible.argtypes = [wintypes.HWND]
+_u32.IsZoomed.argtypes = [wintypes.HWND]
+_u32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
 MONITOR_DEFAULTTONULL = 0
 # Desktop and shell windows also cover the monitor.
+GWL_STYLE = -16
+WS_CAPTION, WS_THICKFRAME = 0x00C00000, 0x00040000
 SHELL_CLASSES = {"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"}
 
 
@@ -276,6 +358,13 @@ def covers_monitor(window, monitor) -> bool:
     the whole monitor (borderless or exclusive fullscreen)."""
     return (window[0] <= monitor[0] and window[1] <= monitor[1]
             and window[2] >= monitor[2] and window[3] >= monitor[3])
+
+
+def is_maximized(zoomed, style) -> bool:
+    """A maximized window reaches a few pixels past the screen edges, so it
+    covers the monitor wherever no taskbar takes space. It still has its
+    title bar or sizing frame; a borderless game has neither."""
+    return bool(zoomed) and bool(style & WS_THICKFRAME or style & WS_CAPTION == WS_CAPTION)
 
 
 def foreground_fullscreen(processes):
@@ -289,6 +378,8 @@ def foreground_fullscreen(processes):
     cls = ctypes.create_unicode_buffer(64)
     _u32.GetClassNameW(hwnd, cls, 64)
     if cls.value in SHELL_CLASSES:
+        return None
+    if is_maximized(_u32.IsZoomed(hwnd), _u32.GetWindowLongW(hwnd, GWL_STYLE)):
         return None
     rect = _RECT()
     if not _u32.GetWindowRect(hwnd, ctypes.byref(rect)):

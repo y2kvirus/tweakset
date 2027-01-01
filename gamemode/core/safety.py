@@ -106,7 +106,7 @@ _library = {"names": frozenset(), "dirs": ()}
 
 
 # Unlisted full-screen apps the watcher took for the game (set_running_games).
-_running = {"names": frozenset(), "game": frozenset()}
+_running = {"names": frozenset(), "game": frozenset(), "starting": False}
 
 # Game folders on any profile's app list, as path parts (set_profile_folders).
 _profile_folders = {"parts": ()}
@@ -151,18 +151,24 @@ def set_library(names=(), install_dirs=()) -> None:
     _library["dirs"] = tuple(os.path.normcase(d).rstrip("\\") + "\\" for d in install_dirs if d)
 
 
-def set_running_games(names, game=None) -> None:
+def set_running_games(names, game=None, starting=False) -> None:
     """names: unlisted apps an aggressive session took for the game because
     they filled the screen, exempt like any running game until they exit.
-    game: the one that counts as the game now. Not in blocked_reason: that
-    would strip a saved close target from a profile."""
+    game: the one that counts as the game now. starting: another app may be
+    about to take its place. Not in blocked_reason: that would strip a saved
+    close target from a profile."""
     _running["names"] = normalize_names(names)
     _running["game"] = normalize_names([game] if game else ())
+    _running["starting"] = bool(starting)
 
 
 def taken_game() -> frozenset:
     """The name of the unlisted app that counts as the game now, if any."""
     return _running["game"]
+
+
+def game_starting() -> bool:
+    return _running["starting"]
 
 
 def part_matches(name: str, pattern: str) -> bool:

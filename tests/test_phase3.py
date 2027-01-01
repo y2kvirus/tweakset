@@ -422,8 +422,11 @@ def test_the_game_may_start_again_before_the_session_ends(w):
 
 def test_leaving_full_screen_lets_the_session_end(w):
     play(w, "old.exe")
+    assert play(w, seconds=15) == [] and w.game_starting()
+    assert heavy_tick(w, ["New.exe"]) == [] and not w.game_starting()     # one missed check isn't the end
     assert play(w, seconds=15) == []
-    assert heavy_tick(w, ["New.exe"])[0][0] == "ended"
+    assert heavy_tick(w, ["New.exe"]) == []
+    assert heavy_tick(w, ["New.exe"], step=11)[0][0] == "ended"
 
 
 @pytest.mark.parametrize("path", [r"C:\Windows\SystemApps\Microsoft.LockApp_x\LockApp.exe",

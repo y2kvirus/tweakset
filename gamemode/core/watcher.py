@@ -214,6 +214,11 @@ class Watcher:
         seen, self._expect = bool(self._expect), {}
         return Session(profile=slug, names=names, started=now, last_seen=now, seen=seen)
 
+    def game_starting(self) -> bool:
+        """Whether an app that may be the session's game fills the screen but
+        hasn't for long enough to be taken."""
+        return self.session is not None and self._fs is not None
+
     def _takes_any_game(self, by_slug) -> bool:
         profile = by_slug.get(self.session.profile, {})
         return bool(profile.get("aggressive")) and not profile.get("anticheat")
@@ -269,8 +274,8 @@ class Watcher:
             s.seen, s.last_seen, s.missing_since = True, now, None
             return []
         events = []
-        if self._fs is not None:    # an app that may be the game fills the screen: wait until that's clear
-            s.missing_since = s.missing_since or now
+        if self._fs is not None:    # an app that may be the game fills the screen: start the grace period over
+            s.missing_since = now
             return events
         if s.seen and w.get("enabled", True) and w.get("restore_on_exit", True):
             if s.missing_since is None:

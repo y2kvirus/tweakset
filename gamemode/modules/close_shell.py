@@ -14,7 +14,8 @@ nothing. It starts a Keeper, a thread that polls process names and
 - closes the shell START_DELAY_S after one of the profile's apps appears, or
   the watcher takes an unlisted full-screen app for the game,
 - closes it again if Windows brings it back (at most MAX_RETURNS times),
-- opens Explorer again EXIT_GRACE_S after the last of those apps is gone.
+- opens Explorer again EXIT_GRACE_S after the last of those apps is gone, and
+  not while another app that may be the game fills the screen.
   This doesn't depend on the watcher setting: without a taskbar or a tray
   icon the user would have no way back but the hotkey,
 - opens it mid-game when closing it is no longer allowed: kernel anticheat
@@ -60,6 +61,7 @@ MAX_FAILS = 3           # closes in a row that did nothing, before giving up
 OPEN_WAIT_S = 15
 MAX_UNREAD = 3
 OPEN_RETRY_S = 60
+START_WAIT_S = 60       # the longest a full-screen app that may be the next game holds that up
 MAX_OPENS = 5           # failed tries after one game; restore and quit still try
 
 PROCESS_TERMINATE = 0x0001
@@ -188,6 +190,7 @@ class Keeper:
         """Ready for the next game."""
         self._seen = None           # when the game was first seen
         self._gone = None           # when it was first missing
+        self._held = None           # the same, or when an app that may be the game last filled the screen
         self._closes = 0            # times Explorer was closed for this game
         self._last_close = None
         self._fails = 0             # closes in a row that left the taskbar up
@@ -246,7 +249,7 @@ class Keeper:
         self.games |= _live_games(self.profile_id)
         games = self.games | safety.taken_game()    # a wrong guess is taken back, so it isn't kept
         if any(proc.normalize_proc_name(name) in games for _, name in processes):
-            self._gone = None
+            self._gone = self._held = None
             if self._seen is None:
                 self._seen = now
             if now - self._seen < START_DELAY_S:
@@ -259,8 +262,10 @@ class Keeper:
             return
         if self._seen is not None:
             if self._gone is None:
-                self._gone = now
-            if now - self._gone < EXIT_GRACE_S:
+                self._gone = self._held = now
+            if safety.game_starting() and now - self._gone < START_WAIT_S:
+                self._held = now    # a launcher closed and the watcher hasn't taken the game yet
+            if now - self._held < EXIT_GRACE_S:
                 return
             self._settle()
             self._reset()

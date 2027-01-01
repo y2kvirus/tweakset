@@ -128,6 +128,7 @@ def sandbox(tmp_path, monkeypatch):
     monkeypatch.setitem(safety._profile_folders, "parts", ())
     monkeypatch.setitem(safety._running, "names", frozenset())
     monkeypatch.setitem(safety._running, "game", frozenset())
+    monkeypatch.setitem(safety._running, "starting", False)
     monkeypatch.setattr(gamefolder, "_cache", {})
     monkeypatch.setattr(gamefolder, "_refreshing", set())
     # The shell can't be closed, and no Keeper thread outlives a test.

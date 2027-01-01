@@ -2,7 +2,7 @@
 game runs and come back afterwards, without administrator rights."""
 import pytest
 
-from gamemode.core import anticheat, orchestrator, proc, safety, userstart
+from gamemode.core import anticheat, orchestrator, proc, safety, userstart, watcher
 from gamemode.core.journal import Journal
 from gamemode.modules import close_shell
 from gamemode.modules.close_shell import CloseShell, Keeper
@@ -247,6 +247,77 @@ def test_an_unlisted_full_screen_app_is_the_game(pc, keeper, monkeypatch, profil
     pc.quit("newgame.exe")
     after(pc, keeper, 30)
     assert pc.taskbar and not keeper.closed
+
+
+class Session:
+    """The watcher and the keeper on one clock, as in the app."""
+
+    def __init__(self, pc, keeper, logs):
+        self.pc, self.keeper, self.events = pc, keeper, []
+        self.watcher = watcher.Watcher(clock=lambda: pc.now, path_of=lambda pid: r"D:\Games\x.exe")
+        self.profiles = [("heavy", {"name": "Heavy", "aggressive": True, "match_executables": ["mygame.exe"]})]
+        self.settings = {"watcher": {"deadman_hours": 2}, "fullscreen_trigger": {"min_seconds": 20, "ignore": []}}
+
+    def run(self, seconds, front=None):
+        """Explorer open at any look during this time?"""
+        seen = False
+        for _ in range(seconds // 3):
+            self.pc.now += 3
+            procs = [(p.pid, p.name) for p in proc.snapshot()]
+            fg = next(((p, n) for p, n in procs if n == front), None)
+            w = self.watcher
+            self.events += [k for k, _ in w.tick(procs, self.profiles, self.settings, True, "heavy", fg)]
+            safety.set_running_games(w.games, w.game, w.game_starting())
+            self.keeper.step()
+            seen = seen or self.pc.taskbar
+        return seen
+
+
+@pytest.fixture
+def session(pc, keeper, logs):
+    return Session(pc, keeper, logs)
+
+
+def test_explorer_stays_closed_while_a_launcher_hands_over(pc, session):
+    pc.run("launcher.exe")
+    session.run(90, "launcher.exe")
+    assert not pc.taskbar
+    pc.run("newgame.exe")
+    session.run(6, "newgame.exe")
+    pc.quit("launcher.exe")
+    assert not session.run(9, "newgame.exe")
+    assert not session.run(3)                       # a display mode change
+    assert not session.run(120, "newgame.exe")
+    assert session.events == ["game", "game"]
+    pc.quit("newgame.exe")
+    session.run(30)
+    assert pc.taskbar and session.events[-1] == "ended"
+
+
+def test_explorer_stays_closed_when_a_listed_app_opens_mid_game(pc, session):
+    pc.run("newgame.exe")
+    session.run(90, "newgame.exe")
+    pc.run("mygame.exe")
+    assert not session.run(9, "newgame.exe")
+    pc.quit("mygame.exe")
+    assert not session.run(120, "newgame.exe")
+    assert "ended" not in session.events
+
+
+def test_a_full_screen_app_alone_does_not_close_explorer_early(pc, session):
+    pc.run("newgame.exe")
+    assert session.run(18, "newgame.exe") and pc.ended == []
+
+
+def test_waiting_for_the_next_game_has_a_limit(pc, keeper):
+    pc.run("mygame.exe")
+    after(pc, keeper, 45)
+    pc.quit("mygame.exe")
+    safety.set_running_games([], starting=True)     # and the watcher never answers
+    after(pc, keeper, 45)
+    assert not pc.taskbar
+    after(pc, keeper, 45)
+    assert pc.taskbar
 
 
 def test_a_wrong_guess_does_not_keep_explorer_closed(pc, keeper):

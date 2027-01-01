@@ -13,8 +13,8 @@ tick() returns events; the app decides what to do with them:
                           another way, before anyone answered
   ("game", exe)           an aggressive profile is on, none of its apps run and
                           this app has filled the screen for min_seconds: it
-                          counts as the session's game until it exits or a
-                          listed app starts
+                          counts as the session's game until it exits, or a
+                          listed app or another full-screen one takes its place
   ("ended", Session)      the session's matched app ran and has now been gone
                           for exit_grace_s: restore
   ("deadman", Session)    Tweakset has been on deadman_hours with no matched
@@ -90,7 +90,8 @@ class Watcher:
         self._fs = None          # (pid, since) of the current fullscreen candidate
         self._reopened = {}      # normalized name -> until when its start is ours
         self._expect = {}        # extra session names for the next session (fullscreen trigger)
-        self.games = {}          # normalized name -> name of the full-screen app taken for the game, if any
+        self.game = None         # normalized name of the full-screen app taken for the game
+        self.games = {}          # normalized name -> name of every app taken so far that still runs
 
     # -- answers from the app ---------------------------------------------------
     def accept(self) -> Optional[Offer]:
@@ -154,6 +155,10 @@ class Watcher:
             del self._reopened[norm]
 
         self.games = {n: exe for n, exe in self.games.items() if n in running}
+        if self.game not in running and (not active or self.session is None):
+            self.game = None        # kept during the session: it may start again
+        elif self.game in running:
+            self.games.setdefault(self.game, running[self.game])
         if active:
             if self.pending is not None:
                 events.append(("withdrawn", self.pending))
@@ -170,18 +175,17 @@ class Watcher:
             if self._takes_any_game(by_slug):
                 listed = self._names(by_slug[self.session.profile])
                 if listed.keys() & running.keys():
-                    # That's the game, so an earlier guess was wrong: its exit
-                    # mustn't be waited for.
-                    for norm in self.games.keys() - listed.keys():
-                        self.session.names.pop(norm, None)
-                    self.games, self._fs = {}, None
-                elif not self.games:
+                    self._take(None, listed)    # the listed app is the game
+                    self._fs = None
+                else:
                     exe = self._unlisted_game(foreground, profiles, fs, now)
                     if exe:
-                        self.games = {_norm(exe): exe}
+                        self.games[_norm(exe)] = exe
                         self._offered.setdefault(("process", _norm(exe)), None)
                         events.append(("game", exe))
-                self.session.names.update(self.games)
+                    self._take(_norm(exe) if exe else self.game, listed)
+            else:
+                self._fs = None
             events += self._track_session(running, w, now)
         else:
             self.session = None
@@ -214,13 +218,24 @@ class Watcher:
         profile = by_slug.get(self.session.profile, {})
         return bool(profile.get("aggressive")) and not profile.get("anticheat")
 
+    def _take(self, norm, listed):
+        """Make `norm` (or nothing) the session's unlisted game. The app it
+        replaces may run all day, so its exit is no longer waited for."""
+        if self.game and self.game != norm and self.game not in listed:
+            self.session.names.pop(self.game, None)
+        self.game = norm
+        if norm in self.games:
+            self.session.names[norm] = self.games[norm]
+
     def _unlisted_game(self, foreground, profiles, fs, now):
-        """The full-screen app to take for the game, or None. Launchers change
+        """A full-screen app to take for the game, or None. Launchers change
         their program names, so an aggressive profile that's already on
         doesn't need the game on its list. It does when Tweakset is off:
-        turning on for any full-screen app is the fullscreen trigger's job."""
+        turning on for any full-screen app is the fullscreen trigger's job.
+        The last one to fill the screen wins: the first may be a launcher, or
+        a chat app that was never the game."""
         pid, name = foreground or (None, "")
-        if not foreground or not self._may_be_the_game(pid, name, profiles, fs):
+        if not foreground or _norm(name) == self.game or not self._may_be_the_game(pid, name, profiles, fs):
             self._fs = None
             return None
         return name if self._held(pid, fs, now) else None
@@ -254,6 +269,9 @@ class Watcher:
             s.seen, s.last_seen, s.missing_since = True, now, None
             return []
         events = []
+        if self._fs is not None:    # an app that may be the game fills the screen: wait until that's clear
+            s.missing_since = s.missing_since or now
+            return events
         if s.seen and w.get("enabled", True) and w.get("restore_on_exit", True):
             if s.missing_since is None:
                 s.missing_since = now

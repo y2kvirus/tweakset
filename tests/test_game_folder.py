@@ -152,7 +152,7 @@ def test_the_watcher_refreshes_other_profiles_names(monkeypatch):
         busy, _watch_error, store, _watch_tick = False, None, Store(), App._watch_tick
         cfg = {"active_profile": "base", "profile": {"match_executables": []},
                "protected_executables": ["old.exe"], "anticheat_executables": ["old.exe"]}
-        watcher = type("W", (), {"tick": lambda *a: [], "games": {"new": "New.exe"}})()
+        watcher = type("W", (), {"tick": lambda *a: [], "games": {"new": "New.exe"}, "game": "new"})()
         _is_active = lambda self: False                     # noqa: E731
         _watch_order = lambda self: ["base", "guarded"]     # noqa: E731
         after = lambda self, *a: None                       # noqa: E731
@@ -161,7 +161,7 @@ def test_the_watcher_refreshes_other_profiles_names(monkeypatch):
     app = Fake()
     monkeypatch.setattr("gamemode.core.proc.snapshot", lambda: [])
     app._watch_tick()
-    assert reloads == [] and safety.running_games() == {"new"}
+    assert reloads == [] and safety.taken_game() == {"new"} and safety.is_exempt("New.exe")
     app.store.now = ["new.exe"]
     app._watch_tick()
     assert reloads == ["reload"]

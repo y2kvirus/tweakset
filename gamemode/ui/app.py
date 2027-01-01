@@ -1048,7 +1048,7 @@ class App(Shell, ctk.CTk):
                     self.reload_active_profile()     # a game folder has other programs now
                 events = self.watcher.tick(procs, profiles, self.cfg, self._is_active(),
                                            self.cfg["active_profile"], fg)
-                safety.set_running_games(self.watcher.games)    # before anything acts on an event
+                safety.set_running_games(self.watcher.games, self.watcher.game)  # before anything acts on an event
                 for event in events:
                     self._on_watch_event(*event)
             self._watch_error = None

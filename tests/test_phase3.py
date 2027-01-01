@@ -377,18 +377,53 @@ def test_a_listed_app_comes_first(w):
 def test_a_listed_game_after_a_wrong_guess_still_ends_the_session(w):
     assert play(w, "Chat.exe") == [("game", "Chat.exe")]
     assert heavy_tick(w, ["Chat.exe", "old.exe"]) == []
-    assert w.games == {} and w.session.names == {"old": "old.exe"}
+    assert w.game is None and w.session.names == {"old": "old.exe"}
     assert play(w, "old.exe", procs=["Chat.exe"]) == []
     assert heavy_tick(w, ["Chat.exe"]) == []
     (kind, session), = heavy_tick(w, ["Chat.exe"], step=11)
     assert kind == "ended" and session.label() == "old.exe"
 
 
-def test_a_second_app_mid_game_does_not_join(w):
-    play(w)
-    assert play(w, "Chat.exe", procs=["New.exe"]) == [] and list(w.games) == ["new"]
+def test_a_launcher_hands_over_to_the_game(w):
+    assert play(w, "Launcher.exe") == [("game", "Launcher.exe")]
+    assert heavy_tick(w, ["Launcher.exe", "New.exe"], "New.exe") == []
+    events = [e for _ in range(20) for e in heavy_tick(w, ["New.exe"], "New.exe")]     # the launcher closed
+    assert events == [("game", "New.exe")] and "launcher" not in w.session.names
+    assert heavy_tick(w, []) == []
+    assert heavy_tick(w, [], step=11)[0][0] == "ended"
+
+
+def test_the_last_app_to_fill_the_screen_is_the_game(w):
+    play(w, "Chat.exe")
+    assert play(w, procs=["Chat.exe"]) == [("game", "New.exe")]         # the first was a wrong guess
+    assert play(w, "Chat.exe", procs=["New.exe"], seconds=15) == []     # a short look mid-game
+    assert w.game == "new"
+    assert play(w, "Chat.exe", procs=["New.exe"]) == [("game", "Chat.exe")]
+    assert set(w.games) == {"chat", "new"}                              # both stay protected
+    assert play(w, procs=["Chat.exe"]) == [("game", "New.exe")]         # back in the game
     assert heavy_tick(w, ["Chat.exe"]) == []
     assert heavy_tick(w, ["Chat.exe"], step=11)[0][0] == "ended"
+
+
+def test_a_listed_app_that_opens_briefly_does_not_end_an_unlisted_game(w):
+    play(w)
+    assert play(w, procs=["old.exe"], seconds=9) == [] and w.game is None
+    assert play(w) == [("game", "New.exe")]     # no "ended" while it fills the screen
+    assert heavy_tick(w, []) == []
+    assert heavy_tick(w, [], step=11)[0][0] == "ended"
+
+
+def test_the_game_may_start_again_before_the_session_ends(w):
+    play(w)
+    assert heavy_tick(w, []) == [] and heavy_tick(w, ["New.exe"]) == []
+    assert w.game == "new" and "new" in w.games and heavy_tick(w, ["New.exe"], step=60) == []
+    assert heavy_tick(w, [], active=False) == [] and w.game is None
+
+
+def test_leaving_full_screen_lets_the_session_end(w):
+    play(w, "old.exe")
+    assert play(w, seconds=15) == []
+    assert heavy_tick(w, ["New.exe"])[0][0] == "ended"
 
 
 @pytest.mark.parametrize("path", [r"C:\Windows\SystemApps\Microsoft.LockApp_x\LockApp.exe",
@@ -436,7 +471,7 @@ def test_turning_on_again_mid_game_skips_disruptive_modules(monkeypatch, logs):
         def apply(self, ctx):
             raise AssertionError("ran mid-game")
     monkeypatch.setattr(proc, "snapshot", lambda: [proc.ProcEntry(7, "New.exe")])
-    safety.set_running_games(["New.exe"])
+    safety.set_running_games(["New.exe"], "New.exe")
     cfg = {"dry_run": False, "modules": {"displays": {"enabled": True}}, "profile": {"name": "Heavy"}}
     assert orchestrator.activate(cfg, logs.append, Journal(), modules=[Displays()]) == {"failed": 0}
     assert any("New.exe is already running" in line for line in logs)

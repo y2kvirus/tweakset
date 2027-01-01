@@ -105,8 +105,8 @@ _extras = {"protected": frozenset(), "never_touch": frozenset(), "trim_exempt": 
 _library = {"names": frozenset(), "dirs": ()}
 
 
-# The unlisted full-screen app the watcher took for the game (set_running_games).
-_running = {"names": frozenset()}
+# Unlisted full-screen apps the watcher took for the game (set_running_games).
+_running = {"names": frozenset(), "game": frozenset()}
 
 # Game folders on any profile's app list, as path parts (set_profile_folders).
 _profile_folders = {"parts": ()}
@@ -151,15 +151,18 @@ def set_library(names=(), install_dirs=()) -> None:
     _library["dirs"] = tuple(os.path.normcase(d).rstrip("\\") + "\\" for d in install_dirs if d)
 
 
-def set_running_games(names) -> None:
-    """What an aggressive session took for the game because it fills the
-    screen. Exempt like any running game until it exits. Not in
-    blocked_reason: that would strip a saved close target from a profile."""
+def set_running_games(names, game=None) -> None:
+    """names: unlisted apps an aggressive session took for the game because
+    they filled the screen, exempt like any running game until they exit.
+    game: the one that counts as the game now. Not in blocked_reason: that
+    would strip a saved close target from a profile."""
     _running["names"] = normalize_names(names)
+    _running["game"] = normalize_names([game] if game else ())
 
 
-def running_games() -> frozenset:
-    return _running["names"]
+def taken_game() -> frozenset:
+    """The name of the unlisted app that counts as the game now, if any."""
+    return _running["game"]
 
 
 def part_matches(name: str, pattern: str) -> bool:
@@ -281,7 +284,7 @@ def running_game(processes=None, path_of=None):
     paths only."""
     path_of = path_of or proc.image_path
     for pid, name in (proc.snapshot() if processes is None else processes):
-        if proc.normalize_proc_name(name) in _running["names"]:
+        if proc.normalize_proc_name(name) in _running["game"]:
             return name
         if is_exempt(name):
             continue

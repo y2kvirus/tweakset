@@ -240,7 +240,7 @@ def test_an_unlisted_full_screen_app_is_the_game(pc, keeper, monkeypatch, profil
     pc.run("newgame.exe")
     after(pc, keeper, 60)
     assert pc.ended == []
-    safety.set_running_games(["NewGame.exe"])       # the watcher took it for the game
+    safety.set_running_games(["NewGame.exe"], "NewGame.exe")       # the watcher took it for the game
     after(pc, keeper, 45)
     assert not pc.taskbar
     safety.set_running_games([])
@@ -251,11 +251,11 @@ def test_an_unlisted_full_screen_app_is_the_game(pc, keeper, monkeypatch, profil
 
 def test_a_wrong_guess_does_not_keep_explorer_closed(pc, keeper):
     pc.run("chat.exe")
-    safety.set_running_games(["chat.exe"])
+    safety.set_running_games(["chat.exe"], "chat.exe")
     after(pc, keeper, 45)
     assert not pc.taskbar
     pc.run("mygame.exe")
-    safety.set_running_games([])        # the listed game started, so the guess was wrong
+    safety.set_running_games(["chat.exe"])      # the listed game started, so the guess was wrong
     after(pc, keeper, 30)
     assert not pc.taskbar
     pc.quit("mygame.exe")

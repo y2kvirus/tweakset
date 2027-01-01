@@ -244,7 +244,7 @@ class Keeper:
         now = self.clock()
         processes = proc.snapshot()
         self.games |= _live_games(self.profile_id)
-        games = self.games | safety.running_games()     # a wrong guess is taken back, so it isn't kept
+        games = self.games | safety.taken_game()    # a wrong guess is taken back, so it isn't kept
         if any(proc.normalize_proc_name(name) in games for _, name in processes):
             self._gone = None
             if self._seen is None:

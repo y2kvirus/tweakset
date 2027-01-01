@@ -27,6 +27,13 @@ def reboot_notice() -> str:
 
 
 @dataclass(frozen=True)
+class GaveUp:
+    """What revert returns when it tried, couldn't, and trying again wouldn't
+    help: the entry is cleared, and `what` goes in the session report."""
+    what: str
+
+
+@dataclass(frozen=True)
 class Item:
     """A sub-toggle inside a module (one app to close, one service to pause)."""
     key: str
@@ -170,7 +177,7 @@ class Module:
 
     def revert(self, entry: dict, ctx: Context) -> bool:
         """Undo one journal entry. Check current state first so running twice is
-        safe. Return True when the entry can be cleared."""
+        safe. Return True when the entry can be cleared, or GaveUp."""
         return True
 
     # -- config helpers -------------------------------------------------

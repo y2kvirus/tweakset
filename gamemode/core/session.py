@@ -126,6 +126,7 @@ def report_lines(outcome: dict) -> list:
     lines = [f"Post-session report: {len(reverted)} reverted, {len(failed)} failed."]
     for what in failed:
         lines.append(f"  FAILED: {what}")
+    lines += [f"  {what}" for what in outcome.get("gave_up", [])]
     for what in reverted:
         lines.append(f"  Reverted: {what}")
     return lines

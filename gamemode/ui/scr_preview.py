@@ -7,7 +7,7 @@ from gamemode.ui import term
 from gamemode.ui.screen import Screen, View
 from gamemode.ui.term import ACTION, ACTIVE, CREAM, DIM, TEXT, seg
 
-RESTORE_NOTE = "Closed apps stay closed. AI servers without a restart task stay stopped."
+RESTORE_NOTE = "Other closed apps stay closed. AI servers without a restart task stay stopped."
 
 
 def group_rows(changes) -> list:

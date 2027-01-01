@@ -212,7 +212,7 @@ def checklist():
     screen = ChecklistScreen(app)
     out = {}
     screen.start([("a", "App A"), ("b", "App B"), ("claude", "Claude Desktop")],
-                 lambda keep: out.setdefault("keep", keep), lambda: out.setdefault("cancel", True))
+                 lambda keep, reopen: out.update(keep=keep, reopen=reopen), lambda: out.setdefault("cancel", True))
     return screen, out, gone
 
 
@@ -222,9 +222,28 @@ def test_checklist_continue_uses_the_list_taken_at_the_click():
     text = "".join(term.text_of(l) for l in screen.build(80).lines)
     assert "keep open" in text and "Claude Desktop" in text and "unsaved conversation" in text
     screen._continue()
-    assert out == {"keep": ["b"]} and gone == ["main"]
+    assert out == {"keep": ["b"], "reopen": False} and gone == ["main"]
+    out.clear()
     screen._continue()                                    # once
-    assert out == {"keep": ["b"]}
+    assert out == {}
+
+
+def test_checklist_reopen_switch():
+    screen, out, _gone = checklist()
+    shown = lambda: [term.text_of(l) for l in screen.build(80).lines]
+    assert any("Reopen them when Tweakset turns off" in l and l.rstrip().endswith("off") for l in shown())
+    assert not any("close, reopen" in l for l in shown())
+    screen.start(screen.apps, screen._on_continue, screen._on_cancel, reopen=True, stays={"a"})
+    screen._toggle("b")
+    rows = {l.split("] ")[1].split("  ")[0]: l for l in shown() if "App " in l or "Claude Desktop  " in l}
+    assert rows["App A"].rstrip().endswith("close") and rows["App B"].rstrip().endswith("keep open")
+    assert rows["Claude Desktop"].rstrip().endswith("close, reopen")
+    screen._continue()
+    assert out == {"keep": ["b"], "reopen": True}
+    screen, out, _gone = checklist()
+    screen._toggle_reopen()
+    screen._continue()
+    assert out == {"keep": [], "reopen": True}
 
 
 @pytest.mark.parametrize("how", ["cancel_row", "leave", "hide_twice"])

@@ -2,7 +2,7 @@
 GUI, and later a CLI, can drive the same code."""
 from gamemode.core import anticheat, elevation, logfmt, proc, registry, safety
 from gamemode.core.journal import Journal, same_boot
-from gamemode.core.module import SESSION, Context, reboot_notice
+from gamemode.core.module import SESSION, Context, GaveUp, reboot_notice
 from gamemode.core.logfmt import DONE, FAIL, SKIP
 
 
@@ -134,8 +134,8 @@ def _log_profile(cfg, log, installed):
 
 def _revert_entries(entries, ctx, journal, by_id, outcome=None):
     """Revert entries newest-first. Returns the number that failed. `outcome`
-    (a dict), when given, gets "reverted" and "failed" lists of one-line
-    descriptions (Phase 8's post-session report)."""
+    (a dict), when given, gets "reverted", "failed" and "gave_up" lists of
+    one-line descriptions (Phase 8's post-session report)."""
     outcome = {} if outcome is None else outcome
     reverted, failed_lines = outcome.setdefault("reverted", []), outcome.setdefault("failed", [])
     failed, last_module = 0, None
@@ -161,7 +161,9 @@ def _revert_entries(entries, ctx, journal, by_id, outcome=None):
             except Exception as e:   # keep going: the older entries still need reverting
                 ctx.log(f"  {m.label}: reverted, but couldn't update the journal: {e}" + FAIL)
                 ok = False
-        if ok:
+        if isinstance(ok, GaveUp):
+            outcome.setdefault("gave_up", []).append(ok.what)
+        elif ok:
             reverted.append(what)
         else:
             failed += 1

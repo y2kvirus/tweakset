@@ -311,7 +311,8 @@ class App(Shell, ctk.CTk):
         reverted, failed = outcome.get("reverted", []), outcome.get("failed", [])
         head = (f"Session ended: {logfmt.count(len(failed), 'change')} failed to revert" if failed
                 else f"Session ended: {logfmt.count(len(reverted), 'change')} reverted")
-        notes = [f"Still applied: {what}" for what in failed[:4]]
+        gave_up = outcome.get("gave_up", [])
+        notes = [f"Still applied: {what}" for what in failed[:4]] + gave_up
         if entry:
             if entry.get("failed"):
                 notes.append("Failed at activation: " + ", ".join(entry["failed"]))
@@ -320,7 +321,8 @@ class App(Shell, ctk.CTk):
                 notes.append("Frametimes: " + frametimes.summary_text(entry["frametimes"]))
         choices = [Choice("Retry", self._report_retry, True)] if failed else []
         choices.append(Choice("History", lambda: self.go("history")))
-        self.show_message("report", head, choices, notes=notes, color=term.ACTIVE if failed else term.OK)
+        self.show_message("report", head, choices, notes=notes,
+                          color=term.ACTIVE if failed or gave_up else term.OK)
 
     def _report_retry(self):
         if self.busy:
@@ -873,31 +875,32 @@ class App(Shell, ctk.CTk):
             self._ask_close(cfg, apps, on_done)
             return True
         if apps and not cfg.get("dry_run"):
-            self._append_log(closeplan.list_line(apps))
+            self._append_log(closeplan.list_line(apps, closeplan.reopens(cfg)))
         self._start_activation(cfg, on_done)
         return True
 
     def _ask_close(self, cfg, apps, on_done):
         """The checklist screen. Busy while it shows, so the hotkey, the
         watcher and the CLI wait for the answer. Leaving it any way cancels."""
+        reopen, stays = closeplan.reopens(cfg), closeplan.stays_closed(cfg)
         self.busy = True
         self._show_window()
 
-        def go(keep):
+        def go(keep, reopen):
             self.busy = False
             if keep:
                 kept = [label for key, label in apps if key in keep]
                 self._append_log("Keeping open this time: " + ", ".join(kept))
             closing = [(k, label) for k, label in apps if k not in keep]
             if closing:
-                self._append_log(closeplan.list_line(closing))
-            self._start_activation(closeplan.keep_open(cfg, keep), on_done)
+                self._append_log(closeplan.list_line(closing, reopen))
+            self._start_activation(closeplan.with_reopen(closeplan.keep_open(cfg, keep), reopen), on_done)
 
         def cancel():
             self.busy = False
             self._append_log("Activation cancelled: nothing was closed or changed.")
             self._cancel_activation(on_done)
-        self.screens["checklist"].start(apps, go, cancel)
+        self.screens["checklist"].start(apps, go, cancel, reopen=reopen, stays=stays)
         self.go("checklist")
 
     def _cancel_pending(self):

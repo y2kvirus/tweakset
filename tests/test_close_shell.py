@@ -2,7 +2,7 @@
 game runs and come back afterwards, without administrator rights."""
 import pytest
 
-from gamemode.core import anticheat, orchestrator, proc, safety
+from gamemode.core import anticheat, orchestrator, proc, safety, userstart
 from gamemode.core.journal import Journal
 from gamemode.modules import close_shell
 from gamemode.modules.close_shell import CloseShell, Keeper
@@ -574,7 +574,7 @@ def test_explorer_starts_unelevated_at_normal_priority(monkeypatch):
         calls.append(args[1])
         return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
     monkeypatch.setattr(proc, "run_hidden", fake)
-    monkeypatch.setattr(close_shell.elevation, "session_user", lambda: r"PC\a&b")
+    monkeypatch.setattr(userstart.elevation, "session_user", lambda: r"PC\a&b")
     close_shell.start_explorer()
     xml = calls.pop(0)
     assert calls == ["/create", "/run", "/delete"]
@@ -590,7 +590,7 @@ def test_the_task_is_removed_when_it_does_not_run(monkeypatch):
         calls.append(args[1])
         return type("R", (), {"returncode": int(args[1] == "/run"), "stdout": "", "stderr": "no"})()
     monkeypatch.setattr(proc, "run_hidden", fake)
-    monkeypatch.setattr(close_shell.elevation, "session_user", lambda: r"PC\user")
+    monkeypatch.setattr(userstart.elevation, "session_user", lambda: r"PC\user")
     with pytest.raises(OSError):
         close_shell.start_explorer()
     assert calls == ["/create", "/run", "/delete"]

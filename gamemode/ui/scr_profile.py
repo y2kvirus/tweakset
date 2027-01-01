@@ -215,7 +215,8 @@ class ProfileScreen(Screen):
                               "only. Off while a game service runs.", cols))
         lines.append(option_row("Activate automatically", "on" if self.auto else "off",
                                 term.Act(lambda: self._toggle("auto")), cols, on=self.auto))
-        lines.extend(note("Activates without asking when a matched app starts.", cols))
+        lines.extend(note("Activates without asking when a matched app starts. Apps it closes reopen "
+                          "when Tweakset turns off.", cols))
         lines += [term.blank()] + term.flow(acts, cols, gap=4)
         if self.error:
             lines.extend(note(self.error, cols, ACTIVE, indent=2))

@@ -151,6 +151,7 @@ class CloseApps(Module):
     description = "Closes the background apps you pick"
     risk_tier = "safe"
     order = 10
+    revert_last = True
 
     def items(self):
         return [Item(t.key, t.label, default=default) for t, default in _targets_with_defaults()]
@@ -260,6 +261,9 @@ class CloseApps(Module):
     def describe_entry(self, entry):
         return "Closed apps: reopen " + ", ".join(app["label"] for app in _journaled(entry))
 
+    def reboot_note(self, entry):
+        return "Not reopening after a restart: " + ", ".join(app["label"] for app in _journaled(entry))
+
     def revert(self, entry, ctx):
         """Open the apps again. One try: an app that doesn't come back must
         not keep the session on."""
@@ -304,7 +308,7 @@ class CloseApps(Module):
         for app in waiting:
             ctx.log(f"  {app['label']} didn't open" + FAIL)
             lost.append(app["label"])
-        return GaveUp("Open these yourself: " + ", ".join(lost)) if lost else True
+        return GaveUp("Didn't reopen: " + ", ".join(lost)) if lost else True
 
 
 def _main_program(t, roots, parents) -> str:
@@ -336,6 +340,12 @@ def _journaled(entry) -> list:
     return [a for a in apps if isinstance(a, dict)
             and all(isinstance(a.get(k), str) for k in ("key", "label", "exe", "app_id"))
             and all(isinstance(a.get(k), list) for k in ("names", "paths"))] if isinstance(apps, list) else []
+
+
+def reopening(entries) -> frozenset:
+    """Process names of the apps these journal entries open again."""
+    return frozenset(name for e in entries if e.get("module_id") == CloseApps.id
+                     for app in _journaled(e) for name in app["names"])
 
 
 def _is_open(app) -> bool:

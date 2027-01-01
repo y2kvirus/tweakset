@@ -89,10 +89,15 @@ def stays_closed(cfg, modules=None) -> frozenset:
     return m.stays_closed(cfg) if m is not None else frozenset()
 
 
+def reopening(cfg, apps, modules=None) -> frozenset:
+    """Keys of `apps` that this activation opens again afterwards."""
+    return frozenset(k for k, _ in apps) - stays_closed(cfg, modules) if reopens(cfg) else frozenset()
+
+
 def notes_for(apps) -> list:
     return [NOTES[key] for key, _ in apps if key in NOTES]
 
 
-def list_line(apps, reopen=False) -> str:
-    return (f"Will close{' until Tweakset turns off' if reopen else ''}: "
-            + ", ".join(label for _, label in apps))
+def list_line(apps, again=frozenset()) -> str:
+    """again: keys of the apps that reopen."""
+    return "Will close: " + ", ".join(label + (" (reopens later)" if key in again else "") for key, label in apps)

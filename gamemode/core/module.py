@@ -149,6 +149,9 @@ class Module:
     # items get their own card titled `label`.
     card: str = "System Tweaks"
     order: int = 100
+    # Reverted after everything else, whenever it was applied: apps reopen once
+    # the displays, services and Explorer are back.
+    revert_last: bool = False
     # Logged once before a run of this module's entries during restore.
     revert_heading: Optional[str] = None
     # Persistent modules: a warning the System Settings tab shows in an
@@ -164,6 +167,11 @@ class Module:
         if isinstance(prior, dict):
             prior = ", ".join(f"{k}={v}" for k, v in prior.items())
         return f"{self.label}: {prior}"
+
+    def reboot_note(self, entry: dict) -> Optional[str]:
+        """For an entry a reboot ends but doesn't undo: the line to log
+        instead of listing it as reset."""
+        return None
 
     def is_available(self) -> bool:
         return True

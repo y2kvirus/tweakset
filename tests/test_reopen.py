@@ -4,11 +4,12 @@ import json
 
 import pytest
 
-from gamemode.core import closeplan, orchestrator, proc, session, sysinfo, userstart
+from gamemode.core import closeplan, orchestrator, proc, session, sysinfo, userstart, watcher
 from gamemode.core.journal import Journal
 from gamemode.core.module import Context
 from gamemode.modules import close_apps
 from gamemode.modules.close_apps import CloseApps
+from tests.conftest import FakeJournalModule
 
 CHAT = r"C:\Apps\Chat\chat.exe"
 STORE = r"C:\Program Files\WindowsApps\Some.Notes_1.2.0.0_x64__abc123\app\notes.exe"
@@ -86,7 +87,10 @@ def test_only_automatic_profiles_reopen_unless_told_otherwise():
     assert not closeplan.reopens(closeplan.with_reopen(cfg, False))
     assert closeplan.reopens(closeplan.with_reopen(make_cfg(auto=False), True))
     assert json.dumps(cfg) == before                # the profile's cfg is untouched
-    assert closeplan.list_line([("a", "A")], True) == "Will close until Tweakset turns off: A"
+    apps = [("chat", "Chat"), ("ollama", "Ollama")]
+    for auto, line in ((True, "Will close: Chat (reopens later), Ollama"), (False, "Will close: Chat, Ollama")):
+        cfg = make_cfg(auto=auto)
+        assert closeplan.list_line(apps, closeplan.reopening(cfg, apps, [CloseApps()])) == line
 
 
 def test_closed_apps_open_again_on_restore(pc, logs):
@@ -129,9 +133,10 @@ def test_an_app_that_does_not_come_back_does_not_keep_the_session_on(pc, logs):
     ret, outcome = restore(cfg, logs, journal)
     assert ret == {"failed": 0} and not journal.active and journal.session_entries == []
     assert outcome["reverted"] == [] and outcome["failed"] == []
-    assert outcome["gave_up"] == ["Open these yourself: Chat, Notes"]
-    assert "  Open these yourself: Chat, Notes" in session.report_lines(outcome)
+    assert outcome["gave_up"] == ["Didn't reopen: Chat, Notes"]
+    assert "  Didn't reopen: Chat, Notes" in session.report_lines(outcome)
     assert len(pc.removed) == 2                     # no task is left behind
+    assert session.finish({}, outcome)["gave_up"] == outcome["gave_up"]     # History keeps it
 
 
 def test_an_uninstalled_app_is_reported(pc, logs):
@@ -139,7 +144,7 @@ def test_an_uninstalled_app_is_reported(pc, logs):
     activate(cfg, logs, journal)
     pc.missing = {CHAT}
     _, outcome = restore(cfg, logs, journal)
-    assert outcome["gave_up"] == ["Open these yourself: Chat"] and len(pc.started) == 1
+    assert outcome["gave_up"] == ["Didn't reopen: Chat"] and len(pc.started) == 1
 
 
 def test_an_updated_store_app_counts_as_open(pc, logs):
@@ -160,6 +165,71 @@ def test_ai_servers_and_helpers_stay_closed(pc, logs):
     wv = proc.ProcessTarget("WebView", "wv", ("msedgewebview2",), (r"C:\Edge\*",))
     apps, stay = CloseApps()._plan_reopen(ctx, [(ollama, [1]), (wv, [2])])
     assert apps == [] and stay == ["  Ollama stays closed", "  WebView stays closed"]
+
+
+def test_a_password_manager_an_aggressive_profile_closed_opens_again(pc, logs):
+    vault = r"C:\Apps\Vault\Bitwarden.exe"
+    pc.procs = {40: (vault, 1)}
+    cfg, journal = make_cfg(), Journal()
+    cfg["profile"]["aggressive"] = True
+    cfg["modules"]["close_apps"]["custom"] = [{"label": "Vault", "key": "pm", "names": ["bitwarden"],
+                                               "paths": [r"C:\Apps\Vault\*"]}]
+    activate(cfg, logs, journal)
+    assert pc.procs == {}
+    _, outcome = restore(cfg, logs, journal)
+    assert [c[0] for c in pc.started] == [vault] and "gave_up" not in outcome
+
+
+def test_apps_reopen_after_everything_else_is_back(pc, logs):
+    order = []
+
+    class Displays(FakeJournalModule):
+        def revert(self, entry, ctx):
+            order.append(len(pc.started))
+            return super().revert(entry, ctx)
+    first, last = Displays("displays", {}, order=5), Displays("later", {}, order=20)
+    cfg, journal, mods = make_cfg(), Journal(), [first, CloseApps(), last]
+    cfg["modules"].update(displays={"enabled": True}, later={"enabled": True})
+    orchestrator.activate(cfg, logs.append, journal, modules=mods)
+    assert len(journal.session_entries) == 3
+    orchestrator.restore(cfg, logs.append, journal, modules=mods)
+    assert order == [0, 0] and len(pc.started) == 2
+
+
+def test_a_reopened_app_does_not_start_another_profile():
+    now = [0.0]
+    w = watcher.Watcher(clock=lambda: now[0])
+    profiles = [("chatting", {"name": "Chatting", "match_executables": ["chat.exe"], "auto_activate": True})]
+
+    def tick(*names):
+        now[0] += 3
+        return w.tick(list(enumerate(names)), profiles, {"watcher": {"enabled": True}}, False, "x")
+    w.reopened({"chat"})
+    assert tick("other.exe") == []                  # still starting
+    assert tick("chat.exe") == [] and tick("chat.exe") == []
+    assert tick() == []
+    assert [kind for kind, _ in tick("chat.exe")] == ["offer"]      # the user started it
+    w.reopened({"chat"})
+    tick()
+    now[0] += watcher.REOPEN_GRACE_S
+    tick()
+    assert [kind for kind, _ in tick("chat.exe")] == ["offer"]      # it never came back from the restore
+
+
+def test_names_of_the_apps_a_restore_opens(pc, logs):
+    journal = Journal()
+    activate(make_cfg(), logs, journal)
+    assert close_apps.reopening(journal.session_entries) == {"chat", "chathelper", "notes"}
+    assert close_apps.reopening([{"module_id": "power_plan", "prior_value": {}}]) == frozenset()
+
+
+def test_nothing_reopens_after_a_restart(pc, logs):
+    activate(make_cfg(), logs, Journal())
+    later = Journal(boot_time_fn=lambda: 2_000_000.0)
+    orchestrator.settle_previous_boot(make_cfg(), logs.append, later, modules=[CloseApps()])
+    assert later.session_entries == [] and pc.started == []
+    assert "Not reopening after a restart: Chat, Notes" in logs
+    assert not any("Already reset" in line for line in logs)
 
 
 def test_dry_run_changes_nothing_and_says_what_it_would_do(pc, logs):

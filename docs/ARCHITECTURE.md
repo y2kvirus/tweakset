@@ -58,10 +58,16 @@ The contract every module follows:
 
 1. **Dry run.** Log the intended action, change nothing, and report rows with `ctx.preview(what, before, after)` so Preview can list them.
 2. **Journal first.** Call `ctx.record(prior)` before changing anything, and `ctx.discard(entry)` if the change failed.
-3. **Exact revert.** `revert(entry, ctx)` checks the live state first and restores exactly the journaled value. Return `True` to clear the entry.
+3. **Exact revert.** `revert(entry, ctx)` checks the live state first and restores exactly the journaled value. Return `True` to clear the entry. Return `GaveUp(text)` to clear it when another try wouldn't help; the text goes in the session report.
 4. **Processes only through the context.** Use `ctx.processes()` (protected PIDs and exempt names removed) or `ctx.process_tree(roots)` (adds children, re-checking each), never `proc.snapshot()` directly. Identify targets with `ProcessTarget` (name and install-path glob).
 
 Journal entries carry the boot time and whether the change survives a reboot. At start, entries a reboot already reset are dropped; anything left is offered as a restore, never reverted without a click. `orchestrator.activate` sets the journal's active flag before the first module, so an activation that dies part way is offered as a restore next time.
+
+### Reopen closed apps
+
+`close_apps` journals one entry that lists the apps to open again, before it closes the first one. `closeplan.reopens(cfg)` decides whether it does: on for a profile with `"auto_activate": true`, off for the others, and the switch on the close checklist overrides it in that activation's copy of the config. Nothing about it is saved in the profile.
+
+Restore starts each app through `core/userstart.py`, a one-off scheduled task with `LeastPrivilege`, because Tweakset itself runs elevated. `close_shell` opens Explorer the same way. Apps reopen after every other revert (`revert_last`), so the displays, services and taskbar are back when they start. A Store app's `.exe` can't be started by path, so its app ID is read from the package manifest before it closes, and Explorer starts it as `shell:AppsFolder\<app ID>`. An app that's already running is left alone. An app that doesn't come back gets one try, because an entry that stays journaled would keep Tweakset on and stop the next automatic activation. The watcher doesn't count a reopened app as started by you (`Watcher.reopened`), so it can't activate another profile. Local AI servers never reopen here (`stop_ai_servers` restarts the ones with a task). A password manager that an **Aggressive** profile closed does.
 
 ## Safety contract
 

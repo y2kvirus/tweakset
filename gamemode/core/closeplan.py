@@ -6,7 +6,11 @@ conversation, for one).
 Asked only when someone is at the window (the switch, the offer banner, the
 preview's Activate now, the tray menu); the hotkey, the CLI and
 auto-activation log the list instead. Never under dry run. Keeping an app
-open changes a copy of cfg for this run only; the profile isn't touched."""
+open changes a copy of cfg for this run only; the profile isn't touched.
+
+Closed apps can reopen when Tweakset turns off. That starts on for a profile
+that activates automatically and off for the others; the checklist's switch
+changes it for that run only."""
 import copy
 
 from gamemode.core import orchestrator, registry
@@ -64,9 +68,36 @@ def keep_open(cfg, keys) -> dict:
     return out
 
 
+def reopens(cfg) -> bool:
+    """Whether this activation's closed apps open again afterwards."""
+    chosen = ((cfg.get("modules") or {}).get("close_apps") or {}).get("reopen")
+    if chosen is None:
+        return bool((cfg.get("profile") or {}).get("auto_activate"))
+    return bool(chosen)
+
+
+def with_reopen(cfg, on) -> dict:
+    """A copy of cfg with that choice set, for this activation only."""
+    out = copy.deepcopy(cfg)
+    out.setdefault("modules", {}).setdefault("close_apps", {})["reopen"] = bool(on)
+    return out
+
+
+def stays_closed(cfg, modules=None) -> frozenset:
+    """Keys of close targets that never reopen, whatever the choice."""
+    m = _close_module(modules)
+    return m.stays_closed(cfg) if m is not None else frozenset()
+
+
+def reopening(cfg, apps, modules=None) -> frozenset:
+    """Keys of `apps` that this activation opens again afterwards."""
+    return frozenset(k for k, _ in apps) - stays_closed(cfg, modules) if reopens(cfg) else frozenset()
+
+
 def notes_for(apps) -> list:
     return [NOTES[key] for key, _ in apps if key in NOTES]
 
 
-def list_line(apps) -> str:
-    return "Will close: " + ", ".join(label for _, label in apps)
+def list_line(apps, again=frozenset()) -> str:
+    """again: keys of the apps that reopen."""
+    return "Will close: " + ", ".join(label + (" (reopens later)" if key in again else "") for key, label in apps)

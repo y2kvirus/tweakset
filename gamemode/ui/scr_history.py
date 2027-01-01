@@ -135,7 +135,8 @@ class HistoryScreen(Screen):
             for chunk in term.words(text, cols - 8):
                 out.append([seg("      " + chunk, TEXT)])
         problems = ([f"Failed at activation: {m}" for m in e.get("failed", [])]
-                    + [f"Failed to revert: {m}" for m in e.get("restore_failed", [])])
+                    + [f"Failed to revert: {m}" for m in e.get("restore_failed", [])]
+                    + list(e.get("gave_up", [])))
         for text in problems:
             out.append([seg("      " + term.cut(text, cols - 8), ACTIVE)])
         return out

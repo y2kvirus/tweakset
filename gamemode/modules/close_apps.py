@@ -1,4 +1,6 @@
-"""Close heavy background apps. Not reverted: closed apps stay closed.
+"""Close heavy background apps. They stay closed, or, when the activation asks
+for it (closeplan.reopens), open again on restore: started fresh, as the
+signed-in user without administrator rights.
 
 Targets match on process name AND install path, so e.g. Claude Desktop
 (WindowsApps\\Claude_*\\app\\claude.exe) is closed but a Claude Code
@@ -14,14 +16,20 @@ and every name goes through safety.blocked_reason.
 """
 import functools
 import glob
+import ntpath
 import os
+import time
 
 import psutil
 
-from gamemode.core import logfmt, machine, proc, safety
-from gamemode.core.module import Item, Module
+from gamemode.core import closeplan, logfmt, machine, proc, safety, sysinfo, userstart
+from gamemode.core.module import GaveUp, Item, Module
 from gamemode.core.proc import ProcessTarget
-from gamemode.core.logfmt import OK, WOULD
+from gamemode.core.logfmt import FAIL, OK, SKIP, WOULD
+
+REOPEN_TASK = "\\Tweakset reopen app "
+REOPEN_WAIT_S = 15
+HELPERS = frozenset({"msedgewebview2"})     # part of another app: does nothing on its own
 
 _WA = r"%ProgramFiles%\WindowsApps"
 
@@ -143,6 +151,7 @@ class CloseApps(Module):
     description = "Closes the background apps you pick"
     risk_tier = "safe"
     order = 10
+    revert_last = True
 
     def items(self):
         return [Item(t.key, t.label, default=default) for t, default in _targets_with_defaults()]
@@ -196,17 +205,154 @@ class CloseApps(Module):
         checklist). Closes nothing."""
         return [(t.key, t.label) for t, _ in self._running(ctx)]
 
+    def stays_closed(self, cfg) -> frozenset:
+        """Keys of targets that never reopen: local AI servers start only
+        through their own tasks (rule 9), and a helper needs its app."""
+        from gamemode.modules import stop_ai_servers
+        skip = stop_ai_servers.process_names() | HELPERS
+        custom = [(t.get("key"), t.get("names") or ()) for t in self.section(cfg).get("custom") or []
+                  if isinstance(t, dict)]
+        return frozenset(key for key, names in [(t.key, t.names) for t in targets()] + custom
+                         if any(proc.normalize_proc_name(n) in skip for n in names))
+
     def apply(self, ctx):
         ctx.log("Closing background apps...")
-        for t, roots in self._running(ctx, log_refusals=True):
+        running = self._running(ctx, log_refusals=True)
+        reopen, stay = [], []
+        if running and closeplan.reopens(ctx.cfg):
+            reopen, stay = self._plan_reopen(ctx, running)
+        if reopen:
+            # One entry for all of them, before the first one closes. An app
+            # that didn't close is found running on restore and left alone.
+            ctx.record({"apps": reopen})
+        again = {app["key"] for app in reopen}
+        for t, roots in running:
             pids = ctx.process_tree(roots)
             if ctx.dry_run:
                 ctx.log(f"  [dry run] would close {t.label} ({logfmt.count(len(pids), "process", "processes")})" + WOULD)
-                ctx.preview(t.label, f"running ({logfmt.count(len(pids), "process", "processes")})", "closed (stays closed)")
+                ctx.preview(t.label, f"running ({logfmt.count(len(pids), "process", "processes")})",
+                            "closed, reopens after" if t.key in again else "closed (stays closed)")
                 continue
             count = terminate_all(pids)
             if count:
                 ctx.log(f"  Closed {t.label} ({logfmt.count(count, "process", "processes")})" + OK)
+        if reopen:
+            ctx.log("  Reopening when Tweakset turns off: " + ", ".join(app["label"] for app in reopen))
+        for line in stay:
+            ctx.log(line + SKIP)
+
+    # -- reopening ---------------------------------------------------------------
+    def _plan_reopen(self, ctx, running) -> tuple:
+        """([journal value of each app to reopen], [a log line for each that
+        can't]). Only enumerates: nothing here opens a process."""
+        never = self.stays_closed(ctx.cfg)
+        parents = {p.pid: p.ppid for p in sysinfo.processes()}
+        apps, stay = [], []
+        for t, roots in running:
+            if t.key in never:
+                stay.append(f"  {t.label} stays closed")
+                continue
+            try:
+                apps.append(_how_to_open(t, _main_program(t, roots, parents)))
+            except (OSError, ValueError) as e:
+                stay.append(f"  {t.label} stays closed: {e}")
+        return apps, stay
+
+    def describe_entry(self, entry):
+        return "Closed apps: reopen " + ", ".join(app["label"] for app in _journaled(entry))
+
+    def reboot_note(self, entry):
+        return "Not reopening after a restart: " + ", ".join(app["label"] for app in _journaled(entry))
+
+    def revert(self, entry, ctx):
+        """Open the apps again. One try: an app that doesn't come back must
+        not keep the session on."""
+        tasks, waiting, lost = [], [], []
+        try:
+            for app in _journaled(entry):
+                label = app["label"]
+                if _is_open(app):
+                    ctx.log(f"  {label} is already open" + SKIP)
+                    continue
+                if ctx.dry_run:
+                    ctx.log(f"  [dry run] would open {label} again" + WOULD)
+                    ctx.preview(label, "closed", "open")
+                    continue
+                try:
+                    if not app["app_id"] and not os.path.isfile(app["exe"]):
+                        raise OSError("its program is gone")
+                    task = f"{REOPEN_TASK}{len(tasks) + 1}"
+                    tasks.append(task)
+                    if app["app_id"]:
+                        userstart.start(task, label, os.path.expandvars(r"%SystemRoot%\explorer.exe"),
+                                        "shell:AppsFolder\\" + app["app_id"])
+                    else:
+                        userstart.start(task, label, app["exe"], folder=ntpath.dirname(app["exe"]))
+                    waiting.append(app)
+                except Exception as e:
+                    ctx.log(f"  Couldn't reopen {label}: {e}" + FAIL)
+                    lost.append(label)
+            for _ in range(REOPEN_WAIT_S * 2):
+                for app in [a for a in waiting if _is_open(a)]:
+                    waiting.remove(app)
+                    ctx.log(f"  Opened {app['label']} again" + OK)
+                if not waiting:
+                    break
+                time.sleep(0.5)
+        finally:
+            for task in tasks:
+                try:
+                    userstart.remove(task)
+                except Exception as e:
+                    ctx.log(f"  Couldn't remove the task {task}: {e}" + FAIL)
+        for app in waiting:
+            ctx.log(f"  {app['label']} didn't open" + FAIL)
+            lost.append(app["label"])
+        return GaveUp("Didn't reopen: " + ", ".join(lost)) if lost else True
+
+
+def _main_program(t, roots, parents) -> str:
+    """Path of the program to start: the matched process that no other matched
+    process started (an app's helpers often share its name), and of those the
+    one the target names first."""
+    names = [proc.normalize_proc_name(n) for n in t.names]
+    found = []
+    for pid in [p for p in roots if parents.get(p) not in roots] or roots:
+        path = proc.image_path(pid) or ""
+        name = proc.normalize_proc_name(ntpath.basename(path))
+        if path[1:3] == ":\\" and name in names:
+            found.append((names.index(name), path))
+    if not found:
+        raise ValueError("couldn't find its program")
+    return min(found)[1]
+
+
+def _how_to_open(t, exe) -> dict:
+    app_id, any_version = userstart.store_app(exe) or ("", None)
+    paths = [*t.paths, any_version] if any_version else list(t.paths)
+    return {"key": t.key, "label": t.label, "names": list(t.names), "paths": paths, "exe": exe, "app_id": app_id}
+
+
+def _journaled(entry) -> list:
+    """The entry's readable apps."""
+    prior = entry.get("prior_value")
+    apps = prior.get("apps") if isinstance(prior, dict) else None
+    return [a for a in apps if isinstance(a, dict)
+            and all(isinstance(a.get(k), str) for k in ("key", "label", "exe", "app_id"))
+            and all(isinstance(a.get(k), list) for k in ("names", "paths"))] if isinstance(apps, list) else []
+
+
+def reopening(entries) -> frozenset:
+    """Process names of the apps these journal entries open again."""
+    return frozenset(name for e in entries if e.get("module_id") == CloseApps.id
+                     for app in _journaled(e) for name in app["names"])
+
+
+def _is_open(app) -> bool:
+    """Only looks, so it reads the plain process list: a password manager an
+    aggressive profile closed isn't in ctx.processes()."""
+    target = ProcessTarget(app["label"], app["key"], tuple(app["names"]), tuple(app["paths"]))
+    return bool(proc.find_target(target, proc.snapshot()))
 
 
 def terminate_all(pids) -> int:

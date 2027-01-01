@@ -27,6 +27,13 @@ def reboot_notice() -> str:
 
 
 @dataclass(frozen=True)
+class GaveUp:
+    """What revert returns when it tried, couldn't, and trying again wouldn't
+    help: the entry is cleared, and `what` goes in the session report."""
+    what: str
+
+
+@dataclass(frozen=True)
 class Item:
     """A sub-toggle inside a module (one app to close, one service to pause)."""
     key: str
@@ -142,6 +149,9 @@ class Module:
     # items get their own card titled `label`.
     card: str = "System Tweaks"
     order: int = 100
+    # Reverted after everything else, whenever it was applied: apps reopen once
+    # the displays, services and Explorer are back.
+    revert_last: bool = False
     # Logged once before a run of this module's entries during restore.
     revert_heading: Optional[str] = None
     # Persistent modules: a warning the System Settings tab shows in an
@@ -158,6 +168,11 @@ class Module:
             prior = ", ".join(f"{k}={v}" for k, v in prior.items())
         return f"{self.label}: {prior}"
 
+    def reboot_note(self, entry: dict) -> Optional[str]:
+        """For an entry a reboot ends but doesn't undo: the line to log
+        instead of listing it as reset."""
+        return None
+
     def is_available(self) -> bool:
         return True
 
@@ -170,7 +185,7 @@ class Module:
 
     def revert(self, entry: dict, ctx: Context) -> bool:
         """Undo one journal entry. Check current state first so running twice is
-        safe. Return True when the entry can be cleared."""
+        safe. Return True when the entry can be cleared, or GaveUp."""
         return True
 
     # -- config helpers -------------------------------------------------

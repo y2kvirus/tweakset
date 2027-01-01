@@ -73,6 +73,9 @@ def _norm(name) -> str:
     return proc.normalize_proc_name(os.path.basename(str(name)).strip())
 
 
+REOPEN_GRACE_S = 60     # how long a reopened app may take to appear
+
+
 class Watcher:
     def __init__(self, clock=time.monotonic):
         self.clock = clock
@@ -80,6 +83,7 @@ class Watcher:
         self.pending: Optional[Offer] = None
         self._offered = {}       # key -> Offer or None (suppressed); cleared when the app exits
         self._fs = None          # (pid, since) of the current fullscreen candidate
+        self._reopened = {}      # normalized name -> until when its start is ours
         self._expect = {}        # extra session names for the next session (fullscreen trigger)
 
     # -- answers from the app ---------------------------------------------------
@@ -96,6 +100,12 @@ class Watcher:
     def end_session(self):
         """Tweakset turned off: the next activation starts a new session."""
         self.session = None
+
+    def reopened(self, names):
+        """Restore opened these apps again. That isn't the user starting them,
+        so a profile that lists one isn't offered or activated for it until
+        it exits and starts again."""
+        self._reopened = {_norm(n): self.clock() + REOPEN_GRACE_S for n in names}
 
     def expect(self, exe: str):
         """The next session is for `exe` (an accepted offer): its exit ends the
@@ -131,6 +141,11 @@ class Watcher:
                 if offer is not None and offer is self.pending:
                     self.pending = None
                     events.append(("withdrawn", offer))
+
+        for norm in [n for n, until in self._reopened.items() if n in running or now > until]:
+            if norm in running:
+                self._offered.setdefault(("process", norm), None)
+            del self._reopened[norm]
 
         if active:
             if self.pending is not None:

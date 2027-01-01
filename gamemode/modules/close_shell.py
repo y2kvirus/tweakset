@@ -31,15 +31,13 @@ Tweakset itself is killed mid-game: Ctrl+Shift+Esc, Run new task, explorer.
 """
 import ctypes
 import os
-import tempfile
 import threading
 import time
 from ctypes import wintypes
-from xml.sax.saxutils import escape
 
 import psutil
 
-from gamemode.core import anticheat, autostart, elevation, proc, safety, volumekeys, watcher
+from gamemode.core import anticheat, proc, safety, userstart, volumekeys, watcher
 from gamemode.core.logfmt import FAIL, OK, SKIP, WOULD
 from gamemode.core.module import Module
 from gamemode.core.proc import ProcessTarget
@@ -141,58 +139,13 @@ def shell_pids(processes=None) -> dict:
             if safety.shell_closable(names[pid]) and _session_id(pid) == mine}
 
 
-def task_xml(user=None) -> str:
-    """A one-off task that starts Explorer as the signed-in user without
-    administrator rights (rule 11). No trigger and no time limit. Priority 5
-    is normal: Task Scheduler's default is below normal, and every app
-    started from the desktop would inherit it."""
-    user = escape(user or elevation.session_user() or autostart._user_id())
-    command = escape(os.path.expandvars(r"%SystemRoot%\explorer.exe"))
-    return f"""<?xml version="1.0" encoding="UTF-16"?>
-<Task version="1.3" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo>
-    <Description>Opens Explorer again after a game. Tweakset removes this task right after using it.</Description>
-  </RegistrationInfo>
-  <Principals>
-    <Principal id="Author">
-      <UserId>{user}</UserId>
-      <LogonType>InteractiveToken</LogonType>
-      <RunLevel>LeastPrivilege</RunLevel>
-    </Principal>
-  </Principals>
-  <Settings>
-    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
-    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
-    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
-    <Priority>5</Priority>
-    <UseUnifiedSchedulingEngine>true</UseUnifiedSchedulingEngine>
-  </Settings>
-  <Actions Context="Author">
-    <Exec>
-      <Command>{command}</Command>
-    </Exec>
-  </Actions>
-</Task>
-"""
-
-
 def start_explorer() -> None:
-    """Start Explorer through the task and remove the task. Raises OSError."""
-    fd, tmp = tempfile.mkstemp(suffix=".xml", prefix="tweakset-explorer-")
+    """Start Explorer as the signed-in user without administrator rights
+    (rule 11). Raises OSError."""
     try:
-        with os.fdopen(fd, "w", encoding="utf-16") as f:
-            f.write(task_xml())
-        autostart._check(proc.run_hidden(["schtasks", "/create", "/tn", TASK_NAME, "/xml", tmp, "/f"]),
-                         "Preparing to open Explorer")
-        try:
-            autostart._check(proc.run_hidden(["schtasks", "/run", "/tn", TASK_NAME]), "Opening Explorer")
-        finally:
-            proc.run_hidden(["schtasks", "/delete", "/tn", TASK_NAME, "/f"])
+        userstart.start(TASK_NAME, "Explorer", os.path.expandvars(r"%SystemRoot%\explorer.exe"))
     finally:
-        try:
-            os.remove(tmp)
-        except OSError:
-            pass
+        userstart.remove(TASK_NAME)
 
 
 def open_explorer(log) -> bool:

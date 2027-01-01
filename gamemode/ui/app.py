@@ -28,11 +28,11 @@ from gamemode.core.profiles import BASE, ProfileError
 from gamemode.core.elevation import ensure_admin, is_admin
 from gamemode.core.journal import Journal
 from gamemode.core.paths import APP_NAME, ICON_ICO, ICON_PNG
-from gamemode.modules import close_shell
+from gamemode.modules import close_apps, close_shell
 from gamemode.ui import term, winresize
 from gamemode.ui.msgline import Choice
 from gamemode.ui.poller import Poller
-from gamemode.ui.scr_preview import RESTORE_NOTE
+from gamemode.ui.scr_preview import restore_note
 from gamemode.ui.shell import Shell
 from gamemode.ui.scr_main import journal_text, ram_parts, state_text
 from gamemode.ui.scr_modules import dot_live
@@ -311,7 +311,8 @@ class App(Shell, ctk.CTk):
         reverted, failed = outcome.get("reverted", []), outcome.get("failed", [])
         head = (f"Session ended: {logfmt.count(len(failed), 'change')} failed to revert" if failed
                 else f"Session ended: {logfmt.count(len(reverted), 'change')} reverted")
-        notes = [f"Still applied: {what}" for what in failed[:4]]
+        gave_up = outcome.get("gave_up", [])
+        notes = [f"Still applied: {what}" for what in failed[:4]] + gave_up
         if entry:
             if entry.get("failed"):
                 notes.append("Failed at activation: " + ", ".join(entry["failed"]))
@@ -320,7 +321,8 @@ class App(Shell, ctk.CTk):
                 notes.append("Frametimes: " + frametimes.summary_text(entry["frametimes"]))
         choices = [Choice("Retry", self._report_retry, True)] if failed else []
         choices.append(Choice("History", lambda: self.go("history")))
-        self.show_message("report", head, choices, notes=notes, color=term.ACTIVE if failed else term.OK)
+        self.show_message("report", head, choices, notes=notes,
+                          color=term.ACTIVE if failed or gave_up else term.OK)
 
     def _report_retry(self):
         if self.busy:
@@ -408,7 +410,7 @@ class App(Shell, ctk.CTk):
             return action(cfg, lambda _msg: None, journal=journal, changes=changes)
 
         def done(ret, _lines):
-            notes = [RESTORE_NOTE] if restoring else []
+            notes = [restore_note(close_apps.reopening(self.journal.session_entries))] if restoring else []
             what = "turning Tweakset off" if restoring else f"activating {profile}"
             self._append_log(f"Previewed {what}. Nothing changed.")
             if isinstance(ret, dict) and ret.get("error"):
@@ -873,31 +875,33 @@ class App(Shell, ctk.CTk):
             self._ask_close(cfg, apps, on_done)
             return True
         if apps and not cfg.get("dry_run"):
-            self._append_log(closeplan.list_line(apps))
+            self._append_log(closeplan.list_line(apps, closeplan.reopening(cfg, apps)))
         self._start_activation(cfg, on_done)
         return True
 
     def _ask_close(self, cfg, apps, on_done):
         """The checklist screen. Busy while it shows, so the hotkey, the
         watcher and the CLI wait for the answer. Leaving it any way cancels."""
+        reopen, stays = closeplan.reopens(cfg), closeplan.stays_closed(cfg)
         self.busy = True
         self._show_window()
 
-        def go(keep):
+        def go(keep, reopen):
             self.busy = False
             if keep:
                 kept = [label for key, label in apps if key in keep]
                 self._append_log("Keeping open this time: " + ", ".join(kept))
             closing = [(k, label) for k, label in apps if k not in keep]
+            chosen = closeplan.with_reopen(closeplan.keep_open(cfg, keep), reopen)
             if closing:
-                self._append_log(closeplan.list_line(closing))
-            self._start_activation(closeplan.keep_open(cfg, keep), on_done)
+                self._append_log(closeplan.list_line(closing, closeplan.reopening(chosen, closing)))
+            self._start_activation(chosen, on_done)
 
         def cancel():
             self.busy = False
             self._append_log("Activation cancelled: nothing was closed or changed.")
             self._cancel_activation(on_done)
-        self.screens["checklist"].start(apps, go, cancel)
+        self.screens["checklist"].start(apps, go, cancel, reopen=reopen, stays=stays)
         self.go("checklist")
 
     def _cancel_pending(self):
@@ -935,11 +939,13 @@ class App(Shell, ctk.CTk):
             return True
         self._set_switch(False)
         capture = (self.session or {}).get("capture")
+        apps = close_apps.reopening(self.journal.session_entries)
 
         def run(cfg, log, journal=None):
             return session.observed_restore(cfg, log, journal=journal, capture=capture)
 
         def done(ret, lines):
+            self.watcher.reopened(apps)
             outcome = ret.get("outcome") if isinstance(ret, dict) else None
             if outcome is not None:
                 had_session = self.session is not None

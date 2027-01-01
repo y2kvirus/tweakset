@@ -25,7 +25,7 @@ You turn each change on or off, and save your choices as profiles. Tweakset come
 
 These changes last for one session. Tweakset reverts them when you turn it off:
 
-- Closes the background apps you choose, including their helper processes
+- Closes the background apps you choose, including their helper processes. If you want, it opens them again afterwards
 - Stops local AI servers such as Ollama, then restarts the ones it stopped
 - Pauses Windows Update and non-essential services
 - Switches to a faster power plan
@@ -67,6 +67,7 @@ Releases aren't code-signed yet, so Windows SmartScreen might warn you about an 
 ## Use Tweakset
 
 - To turn Tweakset on, choose a profile and select **Activate**. To restore your PC, select it again.
+- To open the closed apps again when Tweakset turns off, turn on **Reopen them when Tweakset turns off** on the screen that lists the apps before they close. It applies to that session only. For a profile with **Activate automatically**, it's already on. Apps start fresh, without administrator rights, and local AI servers don't reopen this way.
 - To turn Tweakset on or off from anywhere, press Ctrl+Alt+G. You can change the shortcut in **Options**.
 - To change the colors, go to **Options** and select **Theme**. Each press steps to the next theme: Pacific Night, SoCal Sunset, Paper (light) or High Contrast.
 - To have Tweakset offer itself when you start a game, add the game to a profile. When the game closes, Tweakset can turn itself off.
@@ -76,7 +77,7 @@ Releases aren't code-signed yet, so Windows SmartScreen might warn you about an 
 
 ## Restore and uninstall
 
-When you turn Tweakset off, it reverts every change it made. If Tweakset closed or your PC crashed while it was on, Tweakset offers to restore the next time it starts.
+When you turn Tweakset off, it reverts every change it made. Apps it closed open again only if you chose that. If Tweakset closed or your PC crashed while it was on, Tweakset offers to restore the next time it starts.
 
 If Tweakset won't start, run `TweaksetRestore.exe` from the Tweakset folder. It reverts every change Tweakset recorded.
 

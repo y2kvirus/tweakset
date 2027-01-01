@@ -2,7 +2,7 @@
 GUI, and later a CLI, can drive the same code."""
 from gamemode.core import anticheat, elevation, logfmt, proc, registry, safety
 from gamemode.core.journal import Journal, same_boot
-from gamemode.core.module import SESSION, Context, reboot_notice
+from gamemode.core.module import SESSION, Context, GaveUp, reboot_notice
 from gamemode.core.logfmt import DONE, FAIL, SKIP
 
 
@@ -133,13 +133,14 @@ def _log_profile(cfg, log, installed):
 
 
 def _revert_entries(entries, ctx, journal, by_id, outcome=None):
-    """Revert entries newest-first. Returns the number that failed. `outcome`
-    (a dict), when given, gets "reverted" and "failed" lists of one-line
-    descriptions (Phase 8's post-session report)."""
+    """Revert entries newest-first, then those of revert_last modules. Returns the number that failed. `outcome`
+    (a dict), when given, gets "reverted", "failed" and "gave_up" lists of
+    one-line descriptions (Phase 8's post-session report)."""
     outcome = {} if outcome is None else outcome
     reverted, failed_lines = outcome.setdefault("reverted", []), outcome.setdefault("failed", [])
     failed, last_module = 0, None
-    for entry in reversed(entries):
+    order = sorted(reversed(entries), key=lambda e: getattr(by_id.get(e["module_id"]), "revert_last", False))
+    for entry in order:
         m = by_id.get(entry["module_id"])
         if m is None:
             ctx.log(f"  No module {entry['module_id']!r} to revert entry {entry['seq']}; keeping it")
@@ -161,7 +162,9 @@ def _revert_entries(entries, ctx, journal, by_id, outcome=None):
             except Exception as e:   # keep going: the older entries still need reverting
                 ctx.log(f"  {m.label}: reverted, but couldn't update the journal: {e}" + FAIL)
                 ok = False
-        if ok:
+        if isinstance(ok, GaveUp):
+            outcome.setdefault("gave_up", []).append(ok.what)
+        elif ok:
             reverted.append(what)
         else:
             failed += 1
@@ -244,11 +247,12 @@ def settle_previous_boot(cfg, log, journal=None, modules=None) -> list:
     dry = bool(cfg.get("dry_run"))
     by_id = _module_map(modules)
     reset = [e for e in stale_entries(journal) if not e.get("survives_reboot")]
-    if reset:
+    notes = {e["seq"]: by_id[e["module_id"]].reboot_note(e) for e in reset if e["module_id"] in by_id}
+    if any(not notes.get(e["seq"]) for e in reset):
         log("Tweakset was still on when Windows last shut down. Already reset by the reboot:"
             + ("  (DRY RUN)" if dry else ""))
-    for entry in reset:
-        log(f"  {describe_entry(entry, by_id)}")
+    for entry in sorted(reset, key=lambda e: bool(notes.get(e["seq"]))):
+        log(notes.get(entry["seq"]) or f"  {describe_entry(entry, by_id)}")
         if not dry:
             journal.remove(entry)
     if not dry:
